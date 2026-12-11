@@ -6,13 +6,13 @@ Date strings travel between Python and JavaScript all the time: API JSON, CSV im
 
 ## Examples
 
-The outputs below are real runs (exit code 1 for each: the parsers disagree).
+The outputs below are real runs with the JavaScript libraries installed (exit code 1 for each: the parsers disagree). Run `date-twinread --install-js` first if your project does not already have those libraries; otherwise the `skipped:` line and the groups will differ.
 
 A date-only string. Python gives a naive midnight, `dayjs`, `luxon` and `date-fns` give midnight in the machine's time zone, and `Date` gives UTC midnight — which is the evening before in New York:
 
 ```
 $ date-twinread 2026-03-08 --tz America/New_York
-date-twinread 0.1.0  UTC times also shown in America/New_York
+date-twinread 0.2.0  UTC times also shown in America/New_York
 read by: fromisoformat (Python 3.13.18), dateutil 4.0.0, pandas 3.1.2, Date (Node 26.14.0), dayjs 1.11.23, luxon 3.7.2, date-fns 4.4.0
 skipped: none
 
@@ -32,7 +32,7 @@ A date that does not exist. Most parsers reject it; `Date` and `dayjs` silently 
 
 ```
 $ date-twinread 2026-02-30
-date-twinread 0.1.0
+date-twinread 0.2.0
 read by: fromisoformat (Python 3.13.18), dateutil 4.0.0, pandas 3.1.2, Date (Node 26.14.0), dayjs 1.11.23, luxon 3.7.2, date-fns 4.4.0
 skipped: none
 
@@ -57,7 +57,7 @@ An ISO 8601 ordinal date (day 67 of 2026). `luxon` and `date-fns` read March 8, 
 
 ```
 $ date-twinread 2026-067
-date-twinread 0.1.0
+date-twinread 0.2.0
 read by: fromisoformat (Python 3.13.18), dateutil 4.0.0, pandas 3.1.2, Date (Node 26.14.0), dayjs 1.11.23, luxon 3.7.2, date-fns 4.4.0
 skipped: none
 
@@ -77,27 +77,36 @@ DIFF  2026-067  3 different readings
 
 ## Install
 
+Python 3.11 or newer is required. The Python parsers come with the package, including `pandas` and its `numpy` dependency. The JavaScript parsers need Node.js (`node` on `PATH`), `npm` and network access for the one-time install. To reproduce the examples above from a fresh install, install the JavaScript libraries before comparing:
+
 ```
-uvx date-twinread '2026-03-08'
-# or
 pip install date-twinread
+date-twinread --install-js
+date-twinread '2026-03-08'
+# or, without a persistent Python install
+uvx date-twinread --install-js
+uvx date-twinread '2026-03-08'
 ```
 
-The Python parsers come with the package. The JavaScript parsers need Node.js (`node` on `PATH`) and the libraries `dayjs`, `luxon` and `date-fns`. Either run `date-twinread` from a project folder that already has them in `node_modules`, or install them once into a cache folder with `date-twinread --install-js`.
+If the current project already has `dayjs`, `luxon` and `date-fns` in `node_modules`, the `--install-js` step is optional. Without those libraries, the parsers are skipped and the output may have fewer groups.
 
 ## Usage
 
 ```
-date-twinread STRING [STRING ...] [--file PATH] [--tz NAME] [--libs LIST] [--json] [--install-js]
+date-twinread [STRING ...] [--file PATH] [--tz NAME] [--libs LIST] [--json] [--install-js] [--version] [-h]
 ```
+
+Supply one or more strings, or a nonempty `--file`. `--install-js` can run by itself. A time without a date, such as `10:30`, is a usage error (exit code 3).
 
 | Option | Meaning |
 |---|---|
-| `--file PATH` | One string per line; `-` reads stdin. Only the line ending (`\n` or `\r\n`) is removed, other whitespace is kept. Empty lines are skipped. Can be combined with positional strings (those come first). |
+| `--file PATH` | One string per line; `-` reads stdin. Only the line ending (`\n`, `\r\n` or `\r`) is removed, other whitespace is kept. Empty lines are skipped. Can be combined with positional strings (those come first). |
 | `--tz NAME` | An IANA time zone name. Display only: readings that are a fixed moment are also shown in this zone. |
-| `--libs LIST` | Comma-separated list of parsers to run: `fromisoformat,dateutil,pandas,Date,dayjs,luxon,date-fns`. |
-| `--json` | Print a JSON report instead of text. |
+| `--libs LIST` | Case-sensitive, comma-separated list of parsers to run: `fromisoformat,dateutil,pandas,Date,dayjs,luxon,date-fns`. `Date` has a capital D; spaces after commas are accepted. |
+| `--json` | Print a JSON report instead of text. `summary.exit_code` records the command's exit code. |
 | `--install-js` | Install the Node libraries into the cache folder (see below). |
+| `--version` | Print the package version and exit. |
+| `-h`, `--help` | Show the command help and exit. |
 
 ### Readings
 
@@ -105,8 +114,10 @@ Each parser's result for each string is one of:
 
 - **fixed** — a definite moment, independent of the machine's time zone. Shown in UTC.
 - **machine local time** — the parser used the machine's time zone, so the moment changes from machine to machine. Shown as the clock time.
-- **no time zone** — a Python naive `datetime`. Shown as the clock time.
+- **no time zone** — a Python naive `datetime`, or a `dateutil` abbreviation resolved only through the machine's time zone. Shown as the clock time. A local abbreviation such as `EST` or `CST` is not treated as a fixed offset, because its meaning varies by machine and daylight saving rules.
 - **rejected** — an exception or an invalid value; the first line of the message is shown.
+
+An accepted fixed moment whose UTC year falls outside Python `datetime`'s 1–9999 range remains accepted. Text output says it cannot be displayed; JSON keeps `reading.zone` as `fixed`, sets `reading.value` to `null`, and adds `reading.display_error`. Such moments still compare by their exact UTC time.
 
 Parsers with the same reading are grouped. The biggest group is `A`; every other group says how it differs from `A`: `rejects it`, `accepts it where A rejects`, `same time, but only to the millisecond`, `same clock time, different time zone`, or `reads a different date or time`. When the parsers disagree, notes point out what in the string is risky (date only, no UTC offset, a date that does not exist, `24:00`, more than 3 fractional digits, slash dates).
 
@@ -119,7 +130,11 @@ The header lists the version of every parser that ran, because a new release can
 | 0 | At least 2 parsers ran and every string was read the same way (rejected by all counts as the same) |
 | 1 | At least 2 parsers ran and at least one string was read differently |
 | 2 | Fewer than 2 parsers available, nothing to compare |
-| 3 | Usage error: no strings, unreadable `--file`, unknown time zone, unknown name in `--libs`, or `--install-js` failed |
+| 3 | Usage error: no strings, time without a date, unreadable `--file`, unknown time zone, unknown name in `--libs`, or `--install-js` failed |
+
+Exit code 0 only means the parsers that actually ran agreed. Check the `skipped:` line before relying on it in CI: without Node.js, the four JavaScript parsers are skipped, so `2026-03-08` can report `SAME` with only the three Python parsers.
+
+In JSON reports, `summary.exit_code` contains that same exit code (0, 1 or 2), alongside `summary.inputs` and `summary.differ`. Usage and installation errors (code 3) write to stderr and do not produce a JSON report.
 
 ## `--install-js`
 
@@ -130,6 +145,8 @@ npm install --prefix <cache folder> --ignore-scripts --no-audit --no-fund dayjs@
 ```
 
 The command and npm's output go to stderr, so stdout stays a clean report (`--json` output can be piped). With no strings it exits 0 on success; with strings it goes on to compare them. If `npm` is missing, times out (120 seconds) or fails, the exit code is 3.
+
+On Windows, when `XDG_CACHE_HOME` is unset, `~` means the user's home directory (normally the user profile), so the same `.cache/date-twinread/node` suffix applies.
 
 Libraries are looked up in the current folder first, then in the cache folder: the version installed in your project is the one your code actually runs.
 
@@ -145,14 +162,16 @@ A JavaScript `Date` is always a moment; it does not say whether the parser used 
 
 ## Not supported, and why
 
-- **Temporal, moment, Java, Go, database date parsing** — not in this version. Temporal is not in Node 24 yet.
+- **Temporal, moment, Java, Go, database date parsing** — not compared in this version. Temporal availability depends on the Node version.
 - **Format strings** (`strptime`, `dayjs(s, format)`) — only each parser's default reading is compared, because that is what code that "just parses the date" gets.
-- **Incomplete strings such as a time without a date** — `dateutil` fills the missing fields from today's date, so the result changes every day and cannot be reproduced.
+- **A time without a date**, such as `10:30` — rejected with exit code 3. Some parsers fill the missing date from today, which would make the result change each day.
 - An MCP server, or rewriting strings automatically.
 
 ## Versions matter
 
 Results depend on the parser versions and on the Python and Node versions. The header of every report (and `libraries` in the JSON) records the versions that produced it. The tests pin `python-dateutil` 4.0.0, `pandas` 3.1.2, `dayjs` 1.11.23, `luxon` 3.7.2 and `date-fns` 4.4.0.
+
+The wording of parser errors is also version dependent. For example, Python 3.15 gives a more detailed day-range error for `2026-02-30` than the Python 3.13 output shown above; compare the reading and exit code rather than matching error text across versions.
 
 ## Agent skill
 

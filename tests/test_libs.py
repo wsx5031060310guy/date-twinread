@@ -73,6 +73,12 @@ def test_error_messages():
     assert readings["pandas"][0].error.startswith("month must be in 1..12")
 
 
+def test_combine_rejects_error_from_second_time_zone_run():
+    reading = libs._combine({"ms": 0}, {"error": "second run failed"})
+    assert reading.rejected
+    assert reading.error == "second run failed"
+
+
 def test_node_not_found(monkeypatch):
     monkeypatch.setattr(shutil, "which", lambda name: None)
     libraries, readings = libs.read_all(["2026-03-08"], search_paths=[str(TESTS_DIR)])

@@ -20,13 +20,16 @@ class Reading:
     zone: str | None = None
     value: datetime | None = None
     error: str | None = None
+    utc_us: int | None = None  # accepted moment outside Python datetime's range
 
     @property
     def rejected(self) -> bool:
         return self.error is not None
 
     def key(self):
-        return ("rejected",) if self.rejected else (self.zone, self.value)
+        if self.rejected:
+            return ("rejected",)
+        return (self.zone, self.utc_us if self.utc_us is not None else self.value)
 
 
 def rejected(message: str) -> Reading:
@@ -88,7 +91,16 @@ def difference_kind(a: Reading, x: Reading) -> str:
         return "rejects"
     if a.rejected:
         return "accepts"
-    same_ms = _to_millisecond(a.value) == _to_millisecond(x.value)
+    if a.value is None or x.value is None:
+        def millis(reading):
+            if reading.utc_us is not None:
+                return reading.utc_us // 1000
+            value = _to_millisecond(reading.value)
+            return ((value.toordinal() - datetime(1970, 1, 1).toordinal()) * 86400
+                    + value.hour * 3600 + value.minute * 60 + value.second) * 1000 + value.microsecond // 1000
+        same_ms = millis(a) == millis(x)
+    else:
+        same_ms = _to_millisecond(a.value) == _to_millisecond(x.value)
     if a.zone == x.zone and same_ms:
         return "precision"
     if a.zone != x.zone and same_ms:

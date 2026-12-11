@@ -46,7 +46,15 @@ def default_search_paths() -> list[str]:
 
 def _from_datetime(dt: datetime) -> Reading:
     if dt.tzinfo is not None and dt.utcoffset() is not None:
-        return Reading("fixed", dt.astimezone(timezone.utc).replace(tzinfo=None))
+        try:
+            return Reading("fixed", dt.astimezone(timezone.utc).replace(tzinfo=None))
+        except OverflowError:
+            day_us = 86_400_000_000
+            clock_us = ((dt.hour * 60 + dt.minute) * 60 + dt.second) * 1_000_000 + dt.microsecond
+            offset = dt.utcoffset()
+            offset_us = (offset.days * 86_400 + offset.seconds) * 1_000_000 + offset.microseconds
+            utc_us = (dt.toordinal() - EPOCH.toordinal()) * day_us + clock_us - offset_us
+            return Reading("fixed", utc_us=utc_us)
     return Reading("none", dt.replace(tzinfo=None))
 
 
@@ -63,11 +71,13 @@ def _read_fromisoformat(s: str) -> Reading:
 
 def _read_dateutil(s: str) -> Reading:
     from dateutil import parser
+    from dateutil.tz import tzoffset
 
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            return _from_datetime(parser.parse(s))
+            dt = parser.parse(s, tzinfos=lambda name, offset: tzoffset(name, offset) if offset is not None else None)
+            return _from_datetime(dt)
     except Exception as exc:
         return _fail(exc)
 
@@ -134,13 +144,12 @@ def _combine(first: dict, second: dict) -> Reading:
     for run in (first, second):
         if "error" in run:
             return Reading(error=error_text(run["error"]))
+    zone = "fixed" if first["ms"] == second["ms"] else "local"
     try:
         utc = _ms_to_datetime(first["ms"])
-        if first["ms"] == second["ms"]:
-            return Reading("fixed", utc)
-        return Reading("local", utc)
+        return Reading(zone, utc)
     except OverflowError:
-        return Reading(error=f"{first['ms']} ms is outside the range Python datetime can show")
+        return Reading(zone, utc_us=first["ms"] * 1000)
 
 
 def _js_libraries(strings: list[str], names: list[str], paths: list[str]):

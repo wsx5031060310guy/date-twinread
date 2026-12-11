@@ -123,6 +123,8 @@ def test_kind_text_and_rejected_group_errors():
         ("2026-03-08T10:00:00.123Z", []),
         ("03/04/2026", ["slash_date"]),
         ("3/4/26 10:00", ["no_offset", "slash_date"]),
+        ("prefix 03/04/2026", []),
+        ("prefix 2026-02-30", []),
         ("2026-067", []),
     ],
 )

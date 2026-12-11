@@ -11,7 +11,7 @@ const NOT_INSTALLED =
 
 function firstLine(message) {
   const text = String(message === undefined || message === null ? "" : message);
-  return text.split(/\r?\n/)[0].slice(0, 200);
+  return Array.from(text.split(/\r?\n/)[0]).slice(0, 200).join("");
 }
 
 function findVersion(resolved, name) {

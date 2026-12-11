@@ -4,15 +4,21 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
-from datetime import datetime, timezone
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
 from . import __version__, libs
 from .compare import LIBRARIES, NOTE_TEXT, InputResult, Reading, compare
 
 EXIT_SAME, EXIT_DIFFER, EXIT_TOO_FEW, EXIT_USAGE = 0, 1, 2, 3
 WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+TIME_ONLY = re.compile(
+    r"\s*T?\d{1,2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?"
+    r"(?:\s*(?:AM|PM|Z|[+-]\d{2}(?::?\d{2})?|UTC|GMT))?\s*",
+    re.IGNORECASE | re.ASCII,
+)
 
 
 class UsageError(Exception):
@@ -29,13 +35,16 @@ def build_parser() -> argparse.ArgumentParser:
     p = _Parser(
         prog="date-twinread",
         description="Parse date strings with Python and JavaScript parsers and list where they disagree.",
+        epilog=("Provide at least one STRING or a nonempty --file, except when running --install-js alone. "
+                "Time-only strings are unsupported. JS parsers are skipped when Node or their packages are missing; "
+                "exit code 0 only means the parsers that ran agreed. See the skipped line."),
     )
-    p.add_argument("strings", nargs="*", metavar="STRING", help="date strings to compare")
+    p.add_argument("strings", nargs="*", metavar="STRING", help="date strings to compare (optional with --file or --install-js)")
     p.add_argument("--file", metavar="PATH", help="read one string per line ('-' for stdin)")
     p.add_argument("--tz", metavar="NAME", help="IANA time zone to also show UTC times in")
-    p.add_argument("--libs", metavar="LIST", help="comma-separated parsers to run: " + ",".join(LIBRARIES))
-    p.add_argument("--json", action="store_true", help="print JSON")
-    p.add_argument("--install-js", action="store_true", help="install the Node libraries into the cache folder")
+    p.add_argument("--libs", metavar="LIST", help="case-sensitive, comma-separated parsers to run: " + ",".join(LIBRARIES))
+    p.add_argument("--json", action="store_true", help="print JSON (summary.exit_code records the command's exit code)")
+    p.add_argument("--install-js", action="store_true", help="install the Node libraries into the cache folder (needs npm)")
     p.add_argument("--version", action="version", version=f"date-twinread {__version__}")
     return p
 
@@ -56,9 +65,7 @@ def read_lines(path: str) -> list[str]:
     if text.startswith("﻿"):
         text = text[1:]
     lines = []
-    for line in text.split("\n"):
-        if line.endswith("\r"):
-            line = line[:-1]
+    for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
         if line:
             lines.append(line)
     return lines
@@ -79,6 +86,8 @@ def parse_libs(value: str | None) -> list[str] | None:
 def parse_tz(value: str | None) -> ZoneInfo | None:
     if value is None:
         return None
+    if value not in available_timezones():
+        raise UsageError(f"unknown time zone: {value}")
     try:
         return ZoneInfo(value)
     except (ZoneInfoNotFoundError, ValueError, OSError) as exc:
@@ -112,12 +121,31 @@ def in_tz(reading: Reading, tz: ZoneInfo | None) -> datetime | None:
     if tz is None or reading.rejected or reading.zone != "fixed":
         return None
     try:
-        return reading.value.replace(tzinfo=timezone.utc).astimezone(tz)
+        if reading.value is not None:
+            return reading.value.replace(tzinfo=timezone.utc).astimezone(tz)
+        if reading.utc_us is None:
+            return None
+        edge = datetime.min if reading.utc_us < 0 else datetime.max
+        offset = edge.replace(tzinfo=tz).utcoffset()
+        if offset is None:
+            return None
+        offset_us = (offset.days * 86400 + offset.seconds) * 1_000_000 + offset.microseconds
+        local = (datetime(1970, 1, 1) + timedelta(microseconds=reading.utc_us + offset_us)).replace(tzinfo=tz)
+        return local if local.utcoffset() == offset else None
     except (OverflowError, ValueError):
         return None
 
 
 def describe(reading: Reading, tz: ZoneInfo | None, tz_name: str | None) -> str:
+    if reading.value is None:
+        kind = "UTC time" if reading.zone == "fixed" else "time"
+        if reading.utc_us is None:
+            return f"accepted; {kind} is outside Python datetime range and cannot be displayed"
+        text = f"accepted; {kind} is outside Python datetime range (epoch microseconds: {reading.utc_us})"
+        local = in_tz(reading, tz)
+        if local is not None:
+            text += f" = {format_time(local)}{format_offset(local)} {tz_name}"
+        return text
     when = format_time(reading.value)
     if reading.zone == "fixed":
         text = f"{when} UTC"
@@ -181,6 +209,14 @@ def render_text(libraries, results: list[InputResult] | None, tz, tz_name) -> st
 def reading_json(reading: Reading, tz) -> dict | None:
     if reading.rejected:
         return None
+    if reading.value is None:
+        kind = "UTC time" if reading.zone == "fixed" else "time"
+        message = f"{kind} is outside Python datetime range"
+        if reading.utc_us is not None:
+            message += f" (epoch microseconds: {reading.utc_us})"
+        local = in_tz(reading, tz)
+        return {"zone": reading.zone, "value": None, "in_tz": local.isoformat() if local else None,
+                "display_error": message}
     if reading.zone == "fixed":
         value = reading.value.replace(tzinfo=timezone.utc).isoformat()
     else:
@@ -189,7 +225,7 @@ def reading_json(reading: Reading, tz) -> dict | None:
     return {"zone": reading.zone, "value": value, "in_tz": local.isoformat() if local else None}
 
 
-def render_json(libraries, results: list[InputResult] | None, strings, tz, tz_name) -> str:
+def render_json(libraries, results: list[InputResult] | None, strings, tz, tz_name, exit_code: int) -> str:
     inputs = []
     for result in results or []:
         inputs.append(
@@ -222,6 +258,7 @@ def render_json(libraries, results: list[InputResult] | None, strings, tz, tz_na
         "summary": {
             "inputs": len(strings),
             "differ": sum(r.status == "differ" for r in results or []),
+            "exit_code": exit_code,
         },
     }
     return json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
@@ -240,6 +277,9 @@ def run(argv=None) -> int:
             strings += read_lines(args.file)
         if not strings and not args.install_js:
             raise UsageError("no date strings given (pass STRING arguments or --file)")
+        for value in strings:
+            if TIME_ONLY.fullmatch(value):
+                raise UsageError(f"time without a date is not supported: {value!r}")
     except UsageError as exc:
         print(f"date-twinread: error: {exc}", file=sys.stderr)
         return EXIT_USAGE
@@ -258,14 +298,20 @@ def run(argv=None) -> int:
     if len(available) >= 2:
         results = [compare(s, {n: readings[n][i] for n in available}) for i, s in enumerate(strings)]
 
-    if args.json:
-        sys.stdout.write(render_json(libraries, results, strings, tz, args.tz))
-    else:
-        sys.stdout.write(render_text(libraries, results, tz, args.tz))
-
     if results is None:
-        return EXIT_TOO_FEW
-    return EXIT_DIFFER if any(r.status == "differ" for r in results) else EXIT_SAME
+        exit_code = EXIT_TOO_FEW
+    elif any(r.status == "differ" for r in results):
+        exit_code = EXIT_DIFFER
+    else:
+        exit_code = EXIT_SAME
+
+    if args.json:
+        output = render_json(libraries, results, strings, tz, args.tz, exit_code)
+    else:
+        output = render_text(libraries, results, tz, args.tz)
+    sys.stdout.write(output.encode("utf-8", "backslashreplace").decode("utf-8"))
+
+    return exit_code
 
 
 def main(argv=None) -> None:

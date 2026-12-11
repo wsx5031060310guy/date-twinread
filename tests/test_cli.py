@@ -14,7 +14,7 @@ from date_twinread.cli import run
 TESTS_DIR = Path(__file__).parent
 
 EXPECTED_TEXT = """\
-date-twinread 0.1.0
+date-twinread 0.2.0
 read by: fromisoformat (Python 3.13.13), dateutil 4.0.0, pandas 3.1.2, Date (Node 24.23.0), dayjs 1.11.23, luxon 3.7.2, date-fns 4.4.0
 skipped: none
 
@@ -31,7 +31,7 @@ DIFF  2026-03-08  3 different readings
 """
 
 EXPECTED_TEXT_TZ = EXPECTED_TEXT.replace(
-    "date-twinread 0.1.0\n", "date-twinread 0.1.0  UTC times also shown in America/New_York\n"
+    "date-twinread 0.2.0\n", "date-twinread 0.2.0  UTC times also shown in America/New_York\n"
 ).replace(
     "     Sun 2026-03-08 00:00 UTC\n",
     "     Sun 2026-03-08 00:00 UTC = Sat 2026-03-07 19:00-05:00 America/New_York\n",
@@ -64,7 +64,15 @@ def require_all_libraries(out):
 
 
 def test_version_matches_metadata():
-    assert __version__ == "0.1.0"
+    assert __version__ == "0.2.0"
+
+
+def test_help_describes_json_exit_code(capsys):
+    with pytest.raises(SystemExit) as exc:
+        run(["--help"])
+    out, err = capsys.readouterr()
+    assert exc.value.code == 0 and err == ""
+    assert "summary.exit_code" in out
 
 
 def test_text_output_exact(capsys):
@@ -128,6 +136,49 @@ def test_exit_2_json(capsys):
 
 
 @pytest.mark.parametrize(
+    ("libraries", "value", "expected_code", "expected_differ"),
+    [
+        ("fromisoformat,dateutil", "2026-03-08T10:00:00Z", 0, 0),
+        ("fromisoformat,dateutil", " 2026-03-08T10:00:00Z", 1, 1),
+        ("fromisoformat", "2026-03-08T10:00:00Z", 2, 0),
+    ],
+)
+def test_json_summary_records_actual_exit_code(capsys, libraries, value, expected_code, expected_differ):
+    code, out, err = call(capsys, "--json", "--libs", libraries, value)
+    assert err == ""
+    assert code == expected_code
+    doc = json.loads(out)
+    assert doc["summary"] == {"inputs": 1, "differ": expected_differ, "exit_code": code}
+    assert [item["input"] for item in doc["inputs"]] == ([] if code == 2 else [value])
+
+
+def test_json_with_unpaired_surrogate_is_utf8_encodable(capsys):
+    value = "2026-03-08\ud800"
+    code, out, err = call(capsys, "--libs", "fromisoformat,dateutil", "--json", value)
+    assert code == 0 and err == ""
+    assert json.loads(out)["inputs"][0]["input"] == value
+    out.encode("utf-8")
+
+
+def test_text_with_unpaired_surrogate_is_utf8_encodable(capsys):
+    value = "2026-03-08\ud800"
+    code, out, err = call(capsys, "--libs", "fromisoformat,dateutil", value)
+    assert code == 0 and err == ""
+    assert "SAME  2026-03-08\\ud800" in out
+    out.encode("utf-8")
+
+
+def test_file_with_cr_only_line_endings_has_separate_inputs(capsys, tmp_path):
+    path = tmp_path / "dates.txt"
+    path.write_bytes(b"2026-03-08\r2026-03-09\r")
+    code, out, err = call(capsys, "--libs", "fromisoformat,dateutil", "--json", "--file", str(path))
+    assert code == 0 and err == ""
+    doc = json.loads(out)
+    assert [item["input"] for item in doc["inputs"]] == ["2026-03-08", "2026-03-09"]
+    assert doc["summary"]["inputs"] == 2
+
+
+@pytest.mark.parametrize(
     "argv",
     [
         [],
@@ -151,18 +202,26 @@ def test_exit_3_usage_errors(capsys, argv):
     assert "error" in err
 
 
+@pytest.mark.parametrize("value", ["10:30", "T10:30:15Z", " 10:30 PM "])
+def test_time_without_date_is_rejected_before_comparison(capsys, value):
+    code, out, err = call(capsys, value)
+    assert code == 3
+    assert out == ""
+    assert "time without a date" in err
+
+
 def test_json_structure(capsys):
     code, out, _ = call(capsys, "--json", "--tz", "America/New_York", "2026-03-08", "2026-03-08T10:00:00Z")
     assert code == 1
     doc = json.loads(out)
-    assert (doc["tool"], doc["version"], doc["tz"]) == ("date-twinread", "0.1.0", "America/New_York")
+    assert (doc["tool"], doc["version"], doc["tz"]) == ("date-twinread", "0.2.0", "America/New_York")
     assert [lib["name"] for lib in doc["libraries"]] == [
         "fromisoformat", "dateutil", "pandas", "Date", "dayjs", "luxon", "date-fns",
     ]
     if any(lib["status"] != "ok" for lib in doc["libraries"]):
         require_all_libraries("skipped: " + str([lib for lib in doc["libraries"] if lib["status"] != "ok"]))
     assert all(set(lib) == {"name", "status", "version", "reason"} for lib in doc["libraries"])
-    assert doc["summary"] == {"inputs": 2, "differ": 1}
+    assert doc["summary"] == {"inputs": 2, "differ": 1, "exit_code": 1}
 
     first, second = doc["inputs"]
     assert (first["input"], first["status"]) == ("2026-03-08", "differ")
