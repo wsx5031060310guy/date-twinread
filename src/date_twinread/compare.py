@@ -1,0 +1,169 @@
+"""Readings, grouping, difference kinds and notes."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from datetime import datetime
+
+LIBRARIES = ["fromisoformat", "dateutil", "pandas", "Date", "dayjs", "luxon", "date-fns"]
+PYTHON_LIBRARIES = LIBRARIES[:3]
+JS_LIBRARIES = LIBRARIES[3:]
+
+ZONES = ("fixed", "local", "none")
+
+
+@dataclass(frozen=True)
+class Reading:
+    """One parser's reading of one string: a zone and a naive value, or an error."""
+
+    zone: str | None = None
+    value: datetime | None = None
+    error: str | None = None
+
+    @property
+    def rejected(self) -> bool:
+        return self.error is not None
+
+    def key(self):
+        return ("rejected",) if self.rejected else (self.zone, self.value)
+
+
+def rejected(message: str) -> Reading:
+    return Reading(error=error_text(message))
+
+
+def error_text(message) -> str:
+    text = str(message) if message is not None else ""
+    lines = text.splitlines()
+    first = lines[0] if lines else ""
+    return first[:200]
+
+
+KIND_TEXT = {
+    "rejects": "rejects it",
+    "accepts": "accepts it where A rejects",
+    "precision": "same time, but only to the millisecond",
+    "zone_assumption": "same clock time, different time zone",
+    "different_time": "reads a different date or time",
+}
+
+NOTE_TEXT = {
+    "date_only": "date only: some parsers read it as UTC midnight, others as local midnight or with no time zone",
+    "no_offset": "no UTC offset: each parser picks UTC, the machine's time zone, or none",
+    "nonexistent_date": "this date does not exist: some parsers roll it over into another date instead of rejecting it",
+    "hour_24": "24:00 is the end of the day in ISO 8601: some parsers read it as the next midnight, others reject it",
+    "sub_millisecond": "more than 3 fractional digits: JavaScript keeps milliseconds only",
+    "slash_date": "slash dates are ambiguous: month/day in the US, day/month in most other places",
+}
+
+
+@dataclass
+class Group:
+    label: str
+    libraries: list[str]
+    reading: Reading
+    kind: str | None = None
+    errors: dict[str, str] = field(default_factory=dict)
+
+    @property
+    def kind_text(self) -> str | None:
+        return KIND_TEXT[self.kind] if self.kind else None
+
+
+@dataclass
+class InputResult:
+    input: str
+    status: str  # "same" or "differ"
+    groups: list[Group]
+    notes: list[str]  # note codes
+
+
+def _to_millisecond(value: datetime) -> datetime:
+    return value.replace(microsecond=value.microsecond // 1000 * 1000)
+
+
+def difference_kind(a: Reading, x: Reading) -> str:
+    if x.rejected:
+        return "rejects"
+    if a.rejected:
+        return "accepts"
+    same_ms = _to_millisecond(a.value) == _to_millisecond(x.value)
+    if a.zone == x.zone and same_ms:
+        return "precision"
+    if a.zone != x.zone and same_ms:
+        return "zone_assumption"
+    return "different_time"
+
+
+def group_readings(readings: dict[str, Reading]) -> list[Group]:
+    """Group parsers whose readings match; order and label the groups."""
+    buckets: dict[tuple, list[str]] = {}
+    for name in sorted(readings, key=_order):
+        buckets.setdefault(readings[name].key(), []).append(name)
+    ordered = sorted(buckets.values(), key=lambda names: (-len(names), _order(names[0])))
+    groups = []
+    for index, names in enumerate(ordered):
+        reading = readings[names[0]]
+        errors = {n: readings[n].error for n in names} if reading.rejected else {}
+        groups.append(Group(label=_label(index), libraries=names, reading=reading, errors=errors))
+    for group in groups[1:]:
+        group.kind = difference_kind(groups[0].reading, group.reading)
+    return groups
+
+
+def _order(name: str) -> int:
+    return LIBRARIES.index(name) if name in LIBRARIES else len(LIBRARIES)
+
+
+def _label(index: int) -> str:
+    letters = ""
+    index += 1
+    while index:
+        index, rest = divmod(index - 1, 26)
+        letters = chr(ord("A") + rest) + letters
+    return letters
+
+
+_DATE_ONLY = re.compile(r"\d{4}-\d{2}-\d{2}", re.ASCII)
+_TIME = re.compile(r"\d{1,2}:\d{2}", re.ASCII)
+_OFFSET_END = re.compile(r"(?:[Zz]|[+-]\d{2}(?::?\d{2})?|(?i: UTC| GMT))\Z", re.ASCII)
+_YMD = re.compile(r"(\d{4})-(\d{2})-(\d{2})", re.ASCII)
+_SUB_MS = re.compile(r":\d{2}[.,]\d{4,}", re.ASCII)
+_SLASH = re.compile(r"\d{1,2}/\d{1,2}/\d{2,4}", re.ASCII)
+
+
+def _days_in_month(year: int, month: int) -> int:
+    if month == 2:
+        leap = year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
+        return 29 if leap else 28
+    return 30 if month in (4, 6, 9, 11) else 31
+
+
+def notes_for(s: str) -> list[str]:
+    """Note codes that apply to the literal string, in the documented order."""
+    notes = []
+    if _DATE_ONLY.fullmatch(s):
+        notes.append("date_only")
+    if _TIME.search(s) and not _OFFSET_END.search(s):
+        notes.append("no_offset")
+    m = _YMD.match(s)
+    if m:
+        year, month, day = (int(g) for g in m.groups())
+        if not 1 <= month <= 12 or not 1 <= day <= _days_in_month(year, month):
+            notes.append("nonexistent_date")
+    if "T24:" in s or " 24:" in s:
+        notes.append("hour_24")
+    if _SUB_MS.search(s):
+        notes.append("sub_millisecond")
+    if _SLASH.match(s):
+        notes.append("slash_date")
+    return notes
+
+
+def compare(s: str, readings: dict[str, Reading]) -> InputResult:
+    """Compare the readings of the available parsers for one string."""
+    groups = group_readings(readings)
+    status = "same" if len(groups) <= 1 else "differ"
+    notes = notes_for(s) if status == "differ" else []
+    return InputResult(input=s, status=status, groups=groups, notes=notes)

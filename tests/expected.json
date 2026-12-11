@@ -1,0 +1,790 @@
+{
+ "measured": "2026-12-11",
+ "machine_zones": [
+  "UTC",
+  "Asia/Kathmandu"
+ ],
+ "versions": {
+  "python": "3.11 and 3.13 (identical)",
+  "python-dateutil": "4.0.0",
+  "pandas": "3.1.2",
+  "node": "24.23.0",
+  "dayjs": "1.11.23",
+  "luxon": "3.7.2",
+  "date-fns": "4.4.0"
+ },
+ "cases": [
+  {
+   "input": "2026-03-08",
+   "readings": {
+    "fromisoformat": {
+     "zone": "none",
+     "value": "2026-03-08T00:00:00"
+    },
+    "dateutil": {
+     "zone": "none",
+     "value": "2026-03-08T00:00:00"
+    },
+    "pandas": {
+     "zone": "none",
+     "value": "2026-03-08T00:00:00"
+    },
+    "Date": {
+     "zone": "fixed",
+     "value": "2026-03-08T00:00:00"
+    },
+    "dayjs": {
+     "zone": "local",
+     "value": "2026-03-08T00:00:00"
+    },
+    "luxon": {
+     "zone": "local",
+     "value": "2026-03-08T00:00:00"
+    },
+    "date-fns": {
+     "zone": "local",
+     "value": "2026-03-08T00:00:00"
+    }
+   }
+  },
+  {
+   "input": "2026-03-08T10:00",
+   "readings": {
+    "fromisoformat": {
+     "zone": "none",
+     "value": "2026-03-08T10:00:00"
+    },
+    "dateutil": {
+     "zone": "none",
+     "value": "2026-03-08T10:00:00"
+    },
+    "pandas": {
+     "zone": "none",
+     "value": "2026-03-08T10:00:00"
+    },
+    "Date": {
+     "zone": "local",
+     "value": "2026-03-08T10:00:00"
+    },
+    "dayjs": {
+     "zone": "local",
+     "value": "2026-03-08T10:00:00"
+    },
+    "luxon": {
+     "zone": "local",
+     "value": "2026-03-08T10:00:00"
+    },
+    "date-fns": {
+     "zone": "local",
+     "value": "2026-03-08T10:00:00"
+    }
+   }
+  },
+  {
+   "input": "2026-03-08 10:00",
+   "readings": {
+    "fromisoformat": {
+     "zone": "none",
+     "value": "2026-03-08T10:00:00"
+    },
+    "dateutil": {
+     "zone": "none",
+     "value": "2026-03-08T10:00:00"
+    },
+    "pandas": {
+     "zone": "none",
+     "value": "2026-03-08T10:00:00"
+    },
+    "Date": {
+     "zone": "local",
+     "value": "2026-03-08T10:00:00"
+    },
+    "dayjs": {
+     "zone": "local",
+     "value": "2026-03-08T10:00:00"
+    },
+    "luxon": {
+     "rejects": true
+    },
+    "date-fns": {
+     "zone": "local",
+     "value": "2026-03-08T10:00:00"
+    }
+   }
+  },
+  {
+   "input": "2026-03-08T10:00:00",
+   "readings": {
+    "fromisoformat": {
+     "zone": "none",
+     "value": "2026-03-08T10:00:00"
+    },
+    "dateutil": {
+     "zone": "none",
+     "value": "2026-03-08T10:00:00"
+    },
+    "pandas": {
+     "zone": "none",
+     "value": "2026-03-08T10:00:00"
+    },
+    "Date": {
+     "zone": "local",
+     "value": "2026-03-08T10:00:00"
+    },
+    "dayjs": {
+     "zone": "local",
+     "value": "2026-03-08T10:00:00"
+    },
+    "luxon": {
+     "zone": "local",
+     "value": "2026-03-08T10:00:00"
+    },
+    "date-fns": {
+     "zone": "local",
+     "value": "2026-03-08T10:00:00"
+    }
+   }
+  },
+  {
+   "input": "2026-03-08T10:00:00Z",
+   "readings": {
+    "fromisoformat": {
+     "zone": "fixed",
+     "value": "2026-03-08T10:00:00"
+    },
+    "dateutil": {
+     "zone": "fixed",
+     "value": "2026-03-08T10:00:00"
+    },
+    "pandas": {
+     "zone": "fixed",
+     "value": "2026-03-08T10:00:00"
+    },
+    "Date": {
+     "zone": "fixed",
+     "value": "2026-03-08T10:00:00"
+    },
+    "dayjs": {
+     "zone": "fixed",
+     "value": "2026-03-08T10:00:00"
+    },
+    "luxon": {
+     "zone": "fixed",
+     "value": "2026-03-08T10:00:00"
+    },
+    "date-fns": {
+     "zone": "fixed",
+     "value": "2026-03-08T10:00:00"
+    }
+   }
+  },
+  {
+   "input": "2026-03-08T10:00:00+08:00",
+   "readings": {
+    "fromisoformat": {
+     "zone": "fixed",
+     "value": "2026-03-08T02:00:00"
+    },
+    "dateutil": {
+     "zone": "fixed",
+     "value": "2026-03-08T02:00:00"
+    },
+    "pandas": {
+     "zone": "fixed",
+     "value": "2026-03-08T02:00:00"
+    },
+    "Date": {
+     "zone": "fixed",
+     "value": "2026-03-08T02:00:00"
+    },
+    "dayjs": {
+     "zone": "fixed",
+     "value": "2026-03-08T02:00:00"
+    },
+    "luxon": {
+     "zone": "fixed",
+     "value": "2026-03-08T02:00:00"
+    },
+    "date-fns": {
+     "zone": "fixed",
+     "value": "2026-03-08T02:00:00"
+    }
+   }
+  },
+  {
+   "input": "2026-03-08T10:00:00+0800",
+   "readings": {
+    "fromisoformat": {
+     "zone": "fixed",
+     "value": "2026-03-08T02:00:00"
+    },
+    "dateutil": {
+     "zone": "fixed",
+     "value": "2026-03-08T02:00:00"
+    },
+    "pandas": {
+     "zone": "fixed",
+     "value": "2026-03-08T02:00:00"
+    },
+    "Date": {
+     "zone": "fixed",
+     "value": "2026-03-08T02:00:00"
+    },
+    "dayjs": {
+     "zone": "fixed",
+     "value": "2026-03-08T02:00:00"
+    },
+    "luxon": {
+     "zone": "fixed",
+     "value": "2026-03-08T02:00:00"
+    },
+    "date-fns": {
+     "zone": "fixed",
+     "value": "2026-03-08T02:00:00"
+    }
+   }
+  },
+  {
+   "input": "2026-03-08 10:00:00+08",
+   "readings": {
+    "fromisoformat": {
+     "zone": "fixed",
+     "value": "2026-03-08T02:00:00"
+    },
+    "dateutil": {
+     "zone": "fixed",
+     "value": "2026-03-08T02:00:00"
+    },
+    "pandas": {
+     "zone": "fixed",
+     "value": "2026-03-08T02:00:00"
+    },
+    "Date": {
+     "zone": "fixed",
+     "value": "2026-03-08T02:00:00"
+    },
+    "dayjs": {
+     "zone": "fixed",
+     "value": "2026-03-08T02:00:00"
+    },
+    "luxon": {
+     "rejects": true
+    },
+    "date-fns": {
+     "zone": "fixed",
+     "value": "2026-03-08T02:00:00"
+    }
+   }
+  },
+  {
+   "input": "2026-03-08T10:00:00.123Z",
+   "readings": {
+    "fromisoformat": {
+     "zone": "fixed",
+     "value": "2026-03-08T10:00:00.123000"
+    },
+    "dateutil": {
+     "zone": "fixed",
+     "value": "2026-03-08T10:00:00.123000"
+    },
+    "pandas": {
+     "zone": "fixed",
+     "value": "2026-03-08T10:00:00.123000"
+    },
+    "Date": {
+     "zone": "fixed",
+     "value": "2026-03-08T10:00:00.123000"
+    },
+    "dayjs": {
+     "zone": "fixed",
+     "value": "2026-03-08T10:00:00.123000"
+    },
+    "luxon": {
+     "zone": "fixed",
+     "value": "2026-03-08T10:00:00.123000"
+    },
+    "date-fns": {
+     "zone": "fixed",
+     "value": "2026-03-08T10:00:00.123000"
+    }
+   }
+  },
+  {
+   "input": "2026-03-08T10:00:00.1234567Z",
+   "readings": {
+    "fromisoformat": {
+     "zone": "fixed",
+     "value": "2026-03-08T10:00:00.123456"
+    },
+    "dateutil": {
+     "zone": "fixed",
+     "value": "2026-03-08T10:00:00.123456"
+    },
+    "pandas": {
+     "zone": "fixed",
+     "value": "2026-03-08T10:00:00.123456"
+    },
+    "Date": {
+     "zone": "fixed",
+     "value": "2026-03-08T10:00:00.123000"
+    },
+    "dayjs": {
+     "zone": "fixed",
+     "value": "2026-03-08T10:00:00.123000"
+    },
+    "luxon": {
+     "zone": "fixed",
+     "value": "2026-03-08T10:00:00.123000"
+    },
+    "date-fns": {
+     "zone": "fixed",
+     "value": "2026-03-08T10:00:00.123000"
+    }
+   }
+  },
+  {
+   "input": "2026-03-08T10:00:00.123456",
+   "readings": {
+    "fromisoformat": {
+     "zone": "none",
+     "value": "2026-03-08T10:00:00.123456"
+    },
+    "dateutil": {
+     "zone": "none",
+     "value": "2026-03-08T10:00:00.123456"
+    },
+    "pandas": {
+     "zone": "none",
+     "value": "2026-03-08T10:00:00.123456"
+    },
+    "Date": {
+     "zone": "local",
+     "value": "2026-03-08T10:00:00.123000"
+    },
+    "dayjs": {
+     "zone": "local",
+     "value": "2026-03-08T10:00:00.123000"
+    },
+    "luxon": {
+     "zone": "local",
+     "value": "2026-03-08T10:00:00.123000"
+    },
+    "date-fns": {
+     "zone": "local",
+     "value": "2026-03-08T10:00:00.123000"
+    }
+   }
+  },
+  {
+   "input": "2026-03-08T10:00:00.000+00:00",
+   "readings": {
+    "fromisoformat": {
+     "zone": "fixed",
+     "value": "2026-03-08T10:00:00"
+    },
+    "dateutil": {
+     "zone": "fixed",
+     "value": "2026-03-08T10:00:00"
+    },
+    "pandas": {
+     "zone": "fixed",
+     "value": "2026-03-08T10:00:00"
+    },
+    "Date": {
+     "zone": "fixed",
+     "value": "2026-03-08T10:00:00"
+    },
+    "dayjs": {
+     "zone": "fixed",
+     "value": "2026-03-08T10:00:00"
+    },
+    "luxon": {
+     "zone": "fixed",
+     "value": "2026-03-08T10:00:00"
+    },
+    "date-fns": {
+     "zone": "fixed",
+     "value": "2026-03-08T10:00:00"
+    }
+   }
+  },
+  {
+   "input": "2026-02-30",
+   "readings": {
+    "fromisoformat": {
+     "rejects": true
+    },
+    "dateutil": {
+     "rejects": true
+    },
+    "pandas": {
+     "rejects": true
+    },
+    "Date": {
+     "zone": "fixed",
+     "value": "2026-03-02T00:00:00"
+    },
+    "dayjs": {
+     "zone": "local",
+     "value": "2026-03-02T00:00:00"
+    },
+    "luxon": {
+     "rejects": true
+    },
+    "date-fns": {
+     "rejects": true
+    }
+   }
+  },
+  {
+   "input": "2026-02-29",
+   "readings": {
+    "fromisoformat": {
+     "rejects": true
+    },
+    "dateutil": {
+     "rejects": true
+    },
+    "pandas": {
+     "rejects": true
+    },
+    "Date": {
+     "zone": "fixed",
+     "value": "2026-03-01T00:00:00"
+    },
+    "dayjs": {
+     "zone": "local",
+     "value": "2026-03-01T00:00:00"
+    },
+    "luxon": {
+     "rejects": true
+    },
+    "date-fns": {
+     "rejects": true
+    }
+   }
+  },
+  {
+   "input": "2026-13-01",
+   "readings": {
+    "fromisoformat": {
+     "rejects": true
+    },
+    "dateutil": {
+     "rejects": true
+    },
+    "pandas": {
+     "rejects": true
+    },
+    "Date": {
+     "rejects": true
+    },
+    "dayjs": {
+     "zone": "local",
+     "value": "2027-01-01T00:00:00"
+    },
+    "luxon": {
+     "rejects": true
+    },
+    "date-fns": {
+     "rejects": true
+    }
+   }
+  },
+  {
+   "input": "2026-03-08T24:00:00Z",
+   "readings": {
+    "fromisoformat": {
+     "rejects": true
+    },
+    "dateutil": {
+     "rejects": true
+    },
+    "pandas": {
+     "rejects": true
+    },
+    "Date": {
+     "zone": "fixed",
+     "value": "2026-03-09T00:00:00"
+    },
+    "dayjs": {
+     "zone": "fixed",
+     "value": "2026-03-09T00:00:00"
+    },
+    "luxon": {
+     "zone": "fixed",
+     "value": "2026-03-09T00:00:00"
+    },
+    "date-fns": {
+     "zone": "fixed",
+     "value": "2026-03-09T00:00:00"
+    }
+   }
+  },
+  {
+   "input": "20260308",
+   "readings": {
+    "fromisoformat": {
+     "zone": "none",
+     "value": "2026-03-08T00:00:00"
+    },
+    "dateutil": {
+     "zone": "none",
+     "value": "2026-03-08T00:00:00"
+    },
+    "pandas": {
+     "zone": "none",
+     "value": "2026-03-08T00:00:00"
+    },
+    "Date": {
+     "rejects": true
+    },
+    "dayjs": {
+     "zone": "local",
+     "value": "2026-03-08T00:00:00"
+    },
+    "luxon": {
+     "zone": "local",
+     "value": "2026-03-08T00:00:00"
+    },
+    "date-fns": {
+     "zone": "local",
+     "value": "2026-03-08T00:00:00"
+    }
+   }
+  },
+  {
+   "input": "2026-W10-7",
+   "readings": {
+    "fromisoformat": {
+     "zone": "none",
+     "value": "2026-03-08T00:00:00"
+    },
+    "dateutil": {
+     "rejects": true
+    },
+    "pandas": {
+     "rejects": true
+    },
+    "Date": {
+     "rejects": true
+    },
+    "dayjs": {
+     "rejects": true
+    },
+    "luxon": {
+     "zone": "local",
+     "value": "2026-03-08T00:00:00"
+    },
+    "date-fns": {
+     "zone": "local",
+     "value": "2026-03-08T00:00:00"
+    }
+   }
+  },
+  {
+   "input": "2026-067",
+   "readings": {
+    "fromisoformat": {
+     "rejects": true
+    },
+    "dateutil": {
+     "rejects": true
+    },
+    "pandas": {
+     "rejects": true
+    },
+    "Date": {
+     "rejects": true
+    },
+    "dayjs": {
+     "zone": "local",
+     "value": "2026-06-07T00:00:00"
+    },
+    "luxon": {
+     "zone": "local",
+     "value": "2026-03-08T00:00:00"
+    },
+    "date-fns": {
+     "zone": "local",
+     "value": "2026-03-08T00:00:00"
+    }
+   }
+  },
+  {
+   "input": "2026-3-8",
+   "readings": {
+    "fromisoformat": {
+     "rejects": true
+    },
+    "dateutil": {
+     "zone": "none",
+     "value": "2026-03-08T00:00:00"
+    },
+    "pandas": {
+     "zone": "none",
+     "value": "2026-03-08T00:00:00"
+    },
+    "Date": {
+     "zone": "local",
+     "value": "2026-03-08T00:00:00"
+    },
+    "dayjs": {
+     "zone": "local",
+     "value": "2026-03-08T00:00:00"
+    },
+    "luxon": {
+     "rejects": true
+    },
+    "date-fns": {
+     "rejects": true
+    }
+   }
+  },
+  {
+   "input": "03/04/2026",
+   "readings": {
+    "fromisoformat": {
+     "rejects": true
+    },
+    "dateutil": {
+     "zone": "none",
+     "value": "2026-03-04T00:00:00"
+    },
+    "pandas": {
+     "zone": "none",
+     "value": "2026-03-04T00:00:00"
+    },
+    "Date": {
+     "zone": "local",
+     "value": "2026-03-04T00:00:00"
+    },
+    "dayjs": {
+     "zone": "local",
+     "value": "2026-03-04T00:00:00"
+    },
+    "luxon": {
+     "rejects": true
+    },
+    "date-fns": {
+     "rejects": true
+    }
+   }
+  },
+  {
+   "input": "Mar 8 2026",
+   "readings": {
+    "fromisoformat": {
+     "rejects": true
+    },
+    "dateutil": {
+     "zone": "none",
+     "value": "2026-03-08T00:00:00"
+    },
+    "pandas": {
+     "zone": "none",
+     "value": "2026-03-08T00:00:00"
+    },
+    "Date": {
+     "zone": "local",
+     "value": "2026-03-08T00:00:00"
+    },
+    "dayjs": {
+     "zone": "local",
+     "value": "2026-03-08T00:00:00"
+    },
+    "luxon": {
+     "rejects": true
+    },
+    "date-fns": {
+     "rejects": true
+    }
+   }
+  },
+  {
+   "input": "Sun, 08 Mar 2026 10:00:00 GMT",
+   "readings": {
+    "fromisoformat": {
+     "rejects": true
+    },
+    "dateutil": {
+     "zone": "fixed",
+     "value": "2026-03-08T10:00:00"
+    },
+    "pandas": {
+     "zone": "fixed",
+     "value": "2026-03-08T10:00:00"
+    },
+    "Date": {
+     "zone": "fixed",
+     "value": "2026-03-08T10:00:00"
+    },
+    "dayjs": {
+     "zone": "fixed",
+     "value": "2026-03-08T10:00:00"
+    },
+    "luxon": {
+     "rejects": true
+    },
+    "date-fns": {
+     "rejects": true
+    }
+   }
+  },
+  {
+   "input": "1772964000",
+   "readings": {
+    "fromisoformat": {
+     "rejects": true
+    },
+    "dateutil": {
+     "rejects": true
+    },
+    "pandas": {
+     "rejects": true
+    },
+    "Date": {
+     "rejects": true
+    },
+    "dayjs": {
+     "zone": "local",
+     "value": "1780-01-09T00:00:00"
+    },
+    "luxon": {
+     "rejects": true
+    },
+    "date-fns": {
+     "rejects": true
+    }
+   }
+  },
+  {
+   "input": "2026-03-08T10:00:00 UTC",
+   "readings": {
+    "fromisoformat": {
+     "rejects": true
+    },
+    "dateutil": {
+     "zone": "fixed",
+     "value": "2026-03-08T10:00:00"
+    },
+    "pandas": {
+     "zone": "fixed",
+     "value": "2026-03-08T10:00:00"
+    },
+    "Date": {
+     "rejects": true
+    },
+    "dayjs": {
+     "rejects": true
+    },
+    "luxon": {
+     "rejects": true
+    },
+    "date-fns": {
+     "rejects": true
+    }
+   }
+  }
+ ]
+}

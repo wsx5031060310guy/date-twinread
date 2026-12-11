@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "date-twinread"
+version = "0.1.0"
+description = "Parse one date string with Python's fromisoformat, dateutil and pandas and JavaScript's Date, dayjs, luxon and date-fns, and list where they disagree"
+readme = "README.md"
+keywords = ["date", "datetime", "timezone", "parsing", "iso8601", "dayjs", "luxon", "date-fns", "agent-skills"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Environment :: Console",
+    "Topic :: Software Development :: Testing",
+]
+requires-python = ">=3.11"
+license = "MIT"
+dependencies = ["python-dateutil>=2.8", "pandas>=2"]
+
+[project.urls]
+Homepage = "https://github.com/wsx5031060310guy/date-twinread"
+Issues = "https://github.com/wsx5031060310guy/date-twinread/issues"
+
+[project.scripts]
+date-twinread = "date_twinread.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[tool.uv]
+constraint-dependencies = ["python-dateutil==4.0.0", "pandas==3.1.2"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+date_twinread = ["*.js"]
