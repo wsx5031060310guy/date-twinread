@@ -12,7 +12,7 @@ A date-only string. Python gives a naive midnight, `dayjs`, `luxon` and `date-fn
 
 ```
 $ date-twinread 2026-03-08 --tz America/New_York
-date-twinread 0.2.0  UTC times also shown in America/New_York
+date-twinread 0.2.1  UTC times also shown in America/New_York
 read by: fromisoformat (Python 3.13.18), dateutil 4.0.0, pandas 3.1.2, Date (Node 26.14.0), dayjs 1.11.23, luxon 3.7.2, date-fns 4.4.0
 skipped: none
 
@@ -32,7 +32,7 @@ A date that does not exist. Most parsers reject it; `Date` and `dayjs` silently 
 
 ```
 $ date-twinread 2026-02-30
-date-twinread 0.2.0
+date-twinread 0.2.1
 read by: fromisoformat (Python 3.13.18), dateutil 4.0.0, pandas 3.1.2, Date (Node 26.14.0), dayjs 1.11.23, luxon 3.7.2, date-fns 4.4.0
 skipped: none
 
@@ -57,7 +57,7 @@ An ISO 8601 ordinal date (day 67 of 2026). `luxon` and `date-fns` read March 8, 
 
 ```
 $ date-twinread 2026-067
-date-twinread 0.2.0
+date-twinread 0.2.1
 read by: fromisoformat (Python 3.13.18), dateutil 4.0.0, pandas 3.1.2, Date (Node 26.14.0), dayjs 1.11.23, luxon 3.7.2, date-fns 4.4.0
 skipped: none
 
@@ -96,7 +96,7 @@ If the current project already has `dayjs`, `luxon` and `date-fns` in `node_modu
 date-twinread [STRING ...] [--file PATH] [--tz NAME] [--libs LIST] [--json] [--install-js] [--version] [-h]
 ```
 
-Supply one or more strings, or a nonempty `--file`. `--install-js` can run by itself. A time without a date, such as `10:30`, is a usage error (exit code 3).
+Supply one or more strings, or a nonempty `--file`. `--install-js` can run by itself. A time without a date in HH:MM form, such as `10:30`, is a usage error (exit code 3). This check does not cover other time-like forms such as `10.30`.
 
 | Option | Meaning |
 |---|---|
@@ -164,18 +164,38 @@ A JavaScript `Date` is always a moment; it does not say whether the parser used 
 
 - **Temporal, moment, Java, Go, database date parsing** — not compared in this version. Temporal availability depends on the Node version.
 - **Format strings** (`strptime`, `dayjs(s, format)`) — only each parser's default reading is compared, because that is what code that "just parses the date" gets.
-- **A time without a date**, such as `10:30` — rejected with exit code 3. Some parsers fill the missing date from today, which would make the result change each day.
+- **A time without a date in HH:MM form**, such as `10:30` — rejected with exit code 3. Some parsers fill the missing date from today, which would make the result change each day. Other forms such as `10.30` are not caught by this check.
 - An MCP server, or rewriting strings automatically.
 
 ## Versions matter
 
 Results depend on the parser versions and on the Python and Node versions. The header of every report (and `libraries` in the JSON) records the versions that produced it. The tests pin `python-dateutil` 4.0.0, `pandas` 3.1.2, `dayjs` 1.11.23, `luxon` 3.7.2 and `date-fns` 4.4.0.
 
-The wording of parser errors is also version dependent. For example, Python 3.15 gives a more detailed day-range error for `2026-02-30` than the Python 3.13 output shown above; compare the reading and exit code rather than matching error text across versions.
+The wording of parser errors is also version dependent. For example, Python 3.14 gives a more detailed day-range error for `2026-02-30` than the Python 3.13 output shown above; compare the reading and exit code rather than matching error text across versions.
 
 ## Agent skill
 
 `skills/date-twinread/SKILL.md` tells coding agents when to run this tool and how to act on the result.
+
+## Development
+
+Install the Python development dependencies from the `dev` dependency group in `pyproject.toml` with pip 25.1 or newer:
+
+```
+pip install -e . --group dev
+```
+
+To run the JavaScript parser tests, install their pinned dependencies with Node.js and npm:
+
+```
+npm ci --prefix tests --ignore-scripts
+```
+
+Run the full test suite with:
+
+```
+python -m pytest -q
+```
 
 ## License
 

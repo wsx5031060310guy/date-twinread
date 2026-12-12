@@ -4,6 +4,7 @@ import io
 import json
 import os
 import stat
+import sys
 from pathlib import Path
 
 import pytest
@@ -14,7 +15,7 @@ from date_twinread.cli import run
 TESTS_DIR = Path(__file__).parent
 
 EXPECTED_TEXT = """\
-date-twinread 0.2.0
+date-twinread 0.2.1
 read by: fromisoformat (Python 3.13.13), dateutil 4.0.0, pandas 3.1.2, Date (Node 24.23.0), dayjs 1.11.23, luxon 3.7.2, date-fns 4.4.0
 skipped: none
 
@@ -31,7 +32,7 @@ DIFF  2026-03-08  3 different readings
 """
 
 EXPECTED_TEXT_TZ = EXPECTED_TEXT.replace(
-    "date-twinread 0.2.0\n", "date-twinread 0.2.0  UTC times also shown in America/New_York\n"
+    "date-twinread 0.2.1\n", "date-twinread 0.2.1  UTC times also shown in America/New_York\n"
 ).replace(
     "     Sun 2026-03-08 00:00 UTC\n",
     "     Sun 2026-03-08 00:00 UTC = Sat 2026-03-07 19:00-05:00 America/New_York\n",
@@ -64,7 +65,7 @@ def require_all_libraries(out):
 
 
 def test_version_matches_metadata():
-    assert __version__ == "0.2.0"
+    assert __version__ == "0.2.1"
 
 
 def test_help_describes_json_exit_code(capsys):
@@ -214,7 +215,7 @@ def test_json_structure(capsys):
     code, out, _ = call(capsys, "--json", "--tz", "America/New_York", "2026-03-08", "2026-03-08T10:00:00Z")
     assert code == 1
     doc = json.loads(out)
-    assert (doc["tool"], doc["version"], doc["tz"]) == ("date-twinread", "0.2.0", "America/New_York")
+    assert (doc["tool"], doc["version"], doc["tz"]) == ("date-twinread", "0.2.1", "America/New_York")
     assert [lib["name"] for lib in doc["libraries"]] == [
         "fromisoformat", "dateutil", "pandas", "Date", "dayjs", "luxon", "date-fns",
     ]
@@ -251,11 +252,18 @@ def test_json_rejected_group(capsys):
     assert code == 0
     group = json.loads(out)["inputs"][0]["groups"][0]
     assert group["reading"] is None
-    assert group["errors"] == {
-        "fromisoformat": "day is out of range for month",
-        "dateutil": "day is out of range for month: 2026-02-30",
-        "pandas": "day is out of range for month: 2026-02-30",
-    }
+    if sys.version_info >= (3, 14):
+        assert group["errors"] == {
+            "fromisoformat": "day 30 must be in range 1..28 for month 2 in year 2026",
+            "dateutil": "day 30 must be in range 1..28 for month 2 in year 2026: 2026-02-30",
+            "pandas": "day 30 must be in range 1..28 for month 2 in year 2026: 2026-02-30",
+        }
+    else:
+        assert group["errors"] == {
+            "fromisoformat": "day is out of range for month",
+            "dateutil": "day is out of range for month: 2026-02-30",
+            "pandas": "day is out of range for month: 2026-02-30",
+        }
 
 
 def test_file_from_stdin(capsys, monkeypatch):
