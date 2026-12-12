@@ -29,9 +29,9 @@ uvx date-twinread '<string>' --tz <the user's time zone>
 
 ## Reading the result
 
-The header lists the parser versions that ran and any that were skipped (with the reason). If a JS parser is skipped, its readings are missing from the comparison: install it before drawing conclusions.
+The text header lists the parser versions that ran and any that were skipped (with the reason). In JSON, check `libraries[].status` and `libraries[].reason`; there is no top-level `skipped` field. If a JS parser is skipped, its readings are missing from the comparison: install it before drawing conclusions.
 
-Each string is `SAME` (every parser agrees, including "rejected by every parser") or `DIFF` with groups `A`, `B`, `C`… Group `A` is the largest. Each reading is one of:
+Each string is `SAME` (every parser agrees, including "rejected by every parser") or `DIFF` with groups `A`, `B`, `C`… In JSON these are `inputs[].status` (`same` or `differ`) and `inputs[].groups`; group `A` is the largest. Each reading is one of:
 
 - `<time> UTC` — a fixed moment, the same on every machine.
 - `<time>, machine local time` — depends on the time zone of the machine that runs the code. This is the "off by one day" source.
