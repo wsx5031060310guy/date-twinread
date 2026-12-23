@@ -132,6 +132,41 @@ def test_notes(s, codes):
     assert notes_for(s) == codes
 
 
+@pytest.mark.parametrize(
+    "s, nonexistent",
+    [
+        ("2023-02-29", True),
+        ("2026-04-31", True),
+        ("2024-02-29", False),
+        ("20230229", True),
+        ("20260431", True),
+        ("20240229", False),
+        ("20230229T10:00:00Z", True),
+        ("2023/02/29", True),
+        ("2026/04/31 10:00", True),
+        ("2024/02/29", False),
+        ("2023.02.29", True),
+        ("2024.02.29", False),
+        ("2023-2-29", True),
+        ("2026/4/31", True),
+        ("2024-2-29", False),
+        # month/day and day/month are both possible: only a date that exists in neither order is flagged
+        ("02/29/2023", True),
+        ("4/31/2026 10:00", True),
+        ("31/04/2026", True),
+        ("02/29/2024", False),
+        ("29/02/2024", False),
+        ("13/01/2026", False),
+        # not a year-month-day: ordinal date, epoch seconds, two-digit year
+        ("2023-366", False),
+        ("1772928000", False),
+        ("02/29/23", False),
+    ],
+)
+def test_nonexistent_date_note_covers_every_numeric_layout(s, nonexistent):
+    assert ("nonexistent_date" in notes_for(s)) is nonexistent
+
+
 def test_notes_only_when_differ():
     same = compare("2026-03-08", {"fromisoformat": Reading("none", T), "dateutil": Reading("none", T)})
     assert same.notes == []

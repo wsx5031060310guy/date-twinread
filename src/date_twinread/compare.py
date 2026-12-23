@@ -140,7 +140,9 @@ def _label(index: int) -> str:
 _DATE_ONLY = re.compile(r"\d{4}-\d{2}-\d{2}", re.ASCII)
 _TIME = re.compile(r"\d{1,2}:\d{2}", re.ASCII)
 _OFFSET_END = re.compile(r"(?:[Zz]|[+-]\d{2}(?::?\d{2})?|(?i: UTC| GMT))\Z", re.ASCII)
-_YMD = re.compile(r"(\d{4})-(\d{2})-(\d{2})", re.ASCII)
+_YMD = re.compile(r"(\d{4})([-/.])(\d{1,2})\2(\d{1,2})", re.ASCII)
+_YMD_COMPACT = re.compile(r"(\d{4})(\d{2})(\d{2})(?!\d)", re.ASCII)
+_SLASH_YEAR_LAST = re.compile(r"(\d{1,2})/(\d{1,2})/(\d{4})(?!\d)", re.ASCII)
 _SUB_MS = re.compile(r":\d{2}[.,]\d{4,}", re.ASCII)
 _SLASH = re.compile(r"\d{1,2}/\d{1,2}/\d{2,4}", re.ASCII)
 
@@ -152,6 +154,23 @@ def _days_in_month(year: int, month: int) -> int:
     return 30 if month in (4, 6, 9, 11) else 31
 
 
+def _date_exists(year: int, month: int, day: int) -> bool:
+    return 1 <= month <= 12 and 1 <= day <= _days_in_month(year, month)
+
+
+def _is_nonexistent_date(s: str) -> bool:
+    """True if s starts with a numeric year, month and day that name no real date."""
+    if m := _YMD.match(s):
+        return not _date_exists(int(m[1]), int(m[3]), int(m[4]))
+    if m := _YMD_COMPACT.match(s):
+        return not _date_exists(int(m[1]), int(m[2]), int(m[3]))
+    if m := _SLASH_YEAR_LAST.match(s):
+        # month/day or day/month: nonexistent only if neither order works
+        first, second, year = int(m[1]), int(m[2]), int(m[3])
+        return not _date_exists(year, first, second) and not _date_exists(year, second, first)
+    return False
+
+
 def notes_for(s: str) -> list[str]:
     """Note codes that apply to the literal string, in the documented order."""
     notes = []
@@ -159,11 +178,8 @@ def notes_for(s: str) -> list[str]:
         notes.append("date_only")
     if _TIME.search(s) and not _OFFSET_END.search(s):
         notes.append("no_offset")
-    m = _YMD.match(s)
-    if m:
-        year, month, day = (int(g) for g in m.groups())
-        if not 1 <= month <= 12 or not 1 <= day <= _days_in_month(year, month):
-            notes.append("nonexistent_date")
+    if _is_nonexistent_date(s):
+        notes.append("nonexistent_date")
     if "T24:" in s or " 24:" in s:
         notes.append("hour_24")
     if _SUB_MS.search(s):

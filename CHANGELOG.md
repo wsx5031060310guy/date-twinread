@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- Show the "this date does not exist" note for every numeric layout that parsers roll over (`20230229`, `2023/02/29`, `2023.02.29`, `2023-2-29`, `02/29/2023`), not only `YYYY-MM-DD`.
+
 ## [0.2.1] - 2026-12-12
 
 ### Fixed

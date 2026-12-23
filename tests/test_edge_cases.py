@@ -356,3 +356,26 @@ def test_parse_tz_requires_exact_iana_case_even_if_zoneinfo_accepts_alias(monkey
     with pytest.raises(UsageError, match="^unknown time zone: asia/taipei$"):
         parse_tz("asia/taipei")
     assert parse_tz("Asia/Taipei").key == "Asia/Taipei"
+
+
+@pytest.mark.parametrize("layout", ["{y}-{m}-{d}", "{y}{m}{d}", "{y}/{m}/{d}", "{m}/{d}/{y}"])
+@pytest.mark.parametrize(
+    "y,m,d,rolled",
+    [("2023", "02", "29", "2023-03-01"), ("2026", "04", "31", "2026-05-01"), ("2024", "02", "29", None)],
+)
+def test_rolled_over_date_is_marked_nonexistent_in_every_layout(capsys, layout, y, m, d, rolled):
+    code, doc, err = report(capsys, "--libs", "dateutil,pandas,dayjs", layout.format(y=y, m=m, d=d))
+    dayjs = next(lib for lib in doc["libraries"] if lib["name"] == "dayjs")
+    if dayjs["status"] != "ok":
+        skip_or_fail(f"dayjs: {dayjs['reason']}")
+    assert code == 1 and err == ""
+    item = doc["inputs"][0]
+    readings = {name: group["reading"] for group in item["groups"] for name in group["libraries"]}
+    marked = "nonexistent_date" in [note["code"] for note in item["notes"]]
+    if rolled:
+        assert readings["dateutil"] is None and readings["pandas"] is None
+        assert readings["dayjs"]["value"] == f"{rolled}T00:00:00"
+        assert marked
+    else:
+        assert all(reading["value"] == f"{y}-{m}-{d}T00:00:00" for reading in readings.values())
+        assert not marked
