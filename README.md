@@ -12,7 +12,7 @@ A date-only string. Python gives a naive midnight, `dayjs`, `luxon` and `date-fn
 
 ```
 $ date-twinread 2026-03-08 --tz America/New_York
-date-twinread 0.2.1  UTC times also shown in America/New_York
+date-twinread 0.2.2  UTC times also shown in America/New_York
 read by: fromisoformat (Python 3.13.18), dateutil 4.0.0, pandas 3.1.2, Date (Node 26.14.0), dayjs 1.11.23, luxon 3.7.2, date-fns 4.4.0
 skipped: none
 
@@ -32,7 +32,7 @@ A date that does not exist. Most parsers reject it; `Date` and `dayjs` silently 
 
 ```
 $ date-twinread 2026-02-30
-date-twinread 0.2.1
+date-twinread 0.2.2
 read by: fromisoformat (Python 3.13.18), dateutil 4.0.0, pandas 3.1.2, Date (Node 26.14.0), dayjs 1.11.23, luxon 3.7.2, date-fns 4.4.0
 skipped: none
 
@@ -57,7 +57,7 @@ An ISO 8601 ordinal date (day 67 of 2026). `luxon` and `date-fns` read March 8, 
 
 ```
 $ date-twinread 2026-067
-date-twinread 0.2.1
+date-twinread 0.2.2
 read by: fromisoformat (Python 3.13.18), dateutil 4.0.0, pandas 3.1.2, Date (Node 26.14.0), dayjs 1.11.23, luxon 3.7.2, date-fns 4.4.0
 skipped: none
 
