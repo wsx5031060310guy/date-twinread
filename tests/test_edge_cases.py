@@ -379,3 +379,32 @@ def test_rolled_over_date_is_marked_nonexistent_in_every_layout(capsys, layout, 
     else:
         assert all(reading["value"] == f"{y}-{m}-{d}T00:00:00" for reading in readings.values())
         assert not marked
+
+
+@pytest.mark.parametrize(
+    "value,expected,codes",
+    [
+        ("01/02/2026", {"dateutil": ("none", "2026-01-02T00:00:00"), "Date": ("local", "2026-01-02T00:00:00")},
+         ["slash_date"]),
+        ("13/02/2026", {"dateutil": ("none", "2026-02-13T00:00:00"), "Date": None}, ["day_first_date"]),
+        ("2026-03-08T00:00:00",
+         {"dateutil": ("none", "2026-03-08T00:00:00"), "Date": ("local", "2026-03-08T00:00:00")}, ["no_offset"]),
+        ("2026-03-08T00", {"dateutil": ("none", "2026-03-08T00:00:00"), "Date": None}, ["no_offset"]),
+        # -05:00 moves both to the next UTC day; the readings agree, so there is no note
+        ("2026-03-07T23:30:00-05:00",
+         {"dateutil": ("fixed", "2026-03-08T04:30:00+00:00"), "Date": ("fixed", "2026-03-08T04:30:00+00:00")}, []),
+        ("Sat Mar 07 2026 23:30:00 GMT-0500 (Eastern Standard Time)",
+         {"dateutil": None, "Date": ("fixed", "2026-03-08T04:30:00+00:00")}, []),
+    ],
+)
+def test_python_and_js_readings_with_matching_notes(capsys, value, expected, codes):
+    code, doc, err = report(capsys, "--libs", "dateutil,Date", value)
+    if code == 2:
+        skip_or_fail("node not found")
+    item = doc["inputs"][0]
+    readings = {
+        name: group["reading"] and (group["reading"]["zone"], group["reading"]["value"])
+        for group in item["groups"] for name in group["libraries"]
+    }
+    assert err == "" and readings == expected
+    assert [note["code"] for note in item["notes"]] == codes

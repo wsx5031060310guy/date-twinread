@@ -173,3 +173,70 @@ def test_notes_only_when_differ():
     differ = compare("2026-03-08", {"fromisoformat": Reading("none", T), "Date": Reading("fixed", T)})
     assert differ.status == "differ"
     assert differ.notes == ["date_only"]
+
+
+@pytest.mark.parametrize(
+    "s, codes",
+    [
+        # both orders are real, different dates
+        ("01/02/2026", ["slash_date"]),
+        ("12/11/2026", ["slash_date"]),
+        # only day/month is a real date
+        ("13/02/2026", ["day_first_date"]),
+        ("31/12/2026 10:00Z", ["day_first_date"]),
+        ("29/02/2024", ["day_first_date"]),
+        # only month/day is a real date, or both orders give the same date
+        ("02/13/2026", []),
+        ("02/02/2026", []),
+        # neither order is a real date
+        ("13/13/2026", ["nonexistent_date"]),
+        ("29/02/2023", ["nonexistent_date"]),
+        # two-digit years stay ambiguous: 13/02/26 can also be year/month/day
+        ("13/02/26", ["slash_date"]),
+    ],
+)
+def test_slash_note_depends_on_which_orders_are_real_dates(s, codes):
+    assert notes_for(s) == codes
+
+
+@pytest.mark.parametrize(
+    "s",
+    [
+        "2026-03-08T00:00:00",
+        "2026-03-08T00:00:00.123",
+        "20260308T000000",
+        "20260308T000000.123",
+        "20260308T0000",
+        "2026-03-08T00",
+        "2026-03-08 00",
+        # the date's own "-08" or "-2026" is not an offset
+        "00:00 2026-03-08",
+        "00:00:00 03-08-2026",
+        "12:00 AM 03-08-2026",
+    ],
+)
+def test_no_offset_note_when_there_is_no_offset(s):
+    assert notes_for(s) == ["no_offset"]
+
+
+@pytest.mark.parametrize(
+    "s",
+    [
+        "2026-03-07T23:30:00-05:00",
+        "2026-03-07T23:30:00.123-05:00",
+        "2026-03-07T23:30:00-0500",
+        "2026-03-07T23:30-05",
+        "20260307T233000-0500",
+        "20260307T23-05",
+        "2026-03-07 23:30 -5:00",
+        "2026-03-07T23:30:00-05:00:00",
+        "2026-03-07T23:30:00-05:00[America/New_York]",
+        "Sat Mar 07 2026 23:30:00 GMT-0500 (Eastern Standard Time)",
+        "23:30 -0500 2026-03-07",
+        "23:30:00 UTC 2026-03-07",
+        "2026-03-07 11:30 PM -05:00",
+        "2026-01-01 -05:00",
+    ],
+)
+def test_no_offset_note_is_absent_when_an_offset_is_given(s):
+    assert notes_for(s) == []
