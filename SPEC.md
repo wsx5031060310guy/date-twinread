@@ -115,11 +115,12 @@ Each string is compared independently, considering only available parsers (skipp
 | Code | Condition | Description text |
 |---|---|---|
 | `date_only` | entire string matches `^\d{4}-\d{2}-\d{2}$` | date only: some parsers read it as UTC midnight, others as local midnight or with no time zone |
-| `no_offset` | contains a time (`\d{1,2}:\d{2}`) and does not end with `Z`/`z`, `[+-]\d{2}(:?\d{2})?`, ` UTC`, or ` GMT` (case-insensitive for the last two) | no UTC offset: each parser picks UTC, the machine's time zone, or none |
+| `no_offset` | contains a clock time (`\d{1,2}:\d{2}`, not itself part of an offset) and neither ends with `Z`/`z`, ` UTC`, or ` GMT` (case-insensitive) nor has `Z`, `UTC`, `GMT`, or a numeric offset (`-05:00`, `-0500`, `-05`, `-5:00`, `-05:00:00`, `GMT-0500`) directly after a clock time (AM/PM may come between); or the entire string is an ISO 8601 date and time without a colon or offset (`20260308T000000`, `2026-03-08T00`) | no UTC offset: each parser picks UTC, the machine's time zone, or none |
 | `nonexistent_date` | starts with a numeric date that does not exist (month not in 1–12, or day not in that month): year-month-day separated by `-`, `/` or `.` (one- or two-digit month and day), compact `YYYYMMDD` not followed by another digit, or a slash date ending in a four-digit year that exists neither as month/day nor as day/month | this date does not exist: some parsers roll it over into another date instead of rejecting it |
 | `hour_24` | contains `T24:` or ` 24:` | 24:00 is the end of the day in ISO 8601: some parsers read it as the next midnight, others reject it |
 | `sub_millisecond` | matches `:\d{2}[.,]\d{4,}` | more than 3 fractional digits: JavaScript keeps milliseconds only |
-| `slash_date` | starts with `^\d{1,2}/\d{1,2}/\d{2,4}` | slash dates are ambiguous: month/day in the US, day/month in most other places |
+| `slash_date` | starts with `^\d{1,2}/\d{1,2}/\d{2,4}`; with a four-digit year, only if month/day and day/month are both real dates and differ | slash dates are ambiguous: month/day in the US, day/month in most other places |
+| `day_first_date` | starts with a slash date ending in a four-digit year that exists as day/month but not as month/day | the first number is over 12, so only day/month works: some parsers read it that way, others expect month/day and reject it |
 
 ## Exit Codes
 

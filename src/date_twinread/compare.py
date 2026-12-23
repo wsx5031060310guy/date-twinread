@@ -58,6 +58,8 @@ NOTE_TEXT = {
     "hour_24": "24:00 is the end of the day in ISO 8601: some parsers read it as the next midnight, others reject it",
     "sub_millisecond": "more than 3 fractional digits: JavaScript keeps milliseconds only",
     "slash_date": "slash dates are ambiguous: month/day in the US, day/month in most other places",
+    "day_first_date": "the first number is over 12, so only day/month works: some parsers read it that way, "
+                      "others expect month/day and reject it",
 }
 
 
@@ -138,8 +140,17 @@ def _label(index: int) -> str:
 
 
 _DATE_ONLY = re.compile(r"\d{4}-\d{2}-\d{2}", re.ASCII)
-_TIME = re.compile(r"\d{1,2}:\d{2}", re.ASCII)
-_OFFSET_END = re.compile(r"(?:[Zz]|[+-]\d{2}(?::?\d{2})?|(?i: UTC| GMT))\Z", re.ASCII)
+# a clock time, but not the "05:00" of an offset
+_TIME = re.compile(r"(?<![+-])(?<![+-]\d)\d{1,2}:\d{2}", re.ASCII)
+# ISO 8601 times without a colon: 20260308T000000, 2026-03-08T00
+_ISO_TIME_NO_COLON = re.compile(
+    r"\d{4}(?:-\d{2}-\d{2}|\d{4})[Tt ]\d{2}(?:\d{2}(?:\d{2}(?:[.,]\d+)?)?)?", re.ASCII)
+_ZONE_END = re.compile(r"(?:[Zz]|(?i: UTC| GMT))\Z", re.ASCII)
+# An offset directly after a clock time. Text may follow it, but "00:00 -08-03-2026" is a date, not an offset.
+_OFFSET_AFTER_TIME = re.compile(
+    r"\d{1,2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?\s*(?:[AP]M\s*)?"
+    r"(?:(?:Z|UTC|GMT)\b|(?:(?:UTC|GMT)\s*)?[+-]\d{1,2}(?::?\d{2}(?::?\d{2})?)?(?![\d/-]))",
+    re.ASCII | re.IGNORECASE)
 _YMD = re.compile(r"(\d{4})([-/.])(\d{1,2})\2(\d{1,2})", re.ASCII)
 _YMD_COMPACT = re.compile(r"(\d{4})(\d{2})(\d{2})(?!\d)", re.ASCII)
 _SLASH_YEAR_LAST = re.compile(r"(\d{1,2})/(\d{1,2})/(\d{4})(?!\d)", re.ASCII)
@@ -171,12 +182,30 @@ def _is_nonexistent_date(s: str) -> bool:
     return False
 
 
+def _has_time_without_offset(s: str) -> bool:
+    if _ISO_TIME_NO_COLON.fullmatch(s):
+        return True
+    return bool(_TIME.search(s)) and not _ZONE_END.search(s) and not _OFFSET_AFTER_TIME.search(s)
+
+
+def _slash_note(s: str) -> str | None:
+    """Which slash-date note applies, judged by the orders that give a real date."""
+    if m := _SLASH_YEAR_LAST.match(s):
+        first, second, year = int(m[1]), int(m[2]), int(m[3])
+        if not _date_exists(year, second, first):
+            return None  # month/day only, or no real date (nonexistent_date)
+        if not _date_exists(year, first, second):
+            return "day_first_date"
+        return "slash_date" if first != second else None
+    return "slash_date" if _SLASH.match(s) else None
+
+
 def notes_for(s: str) -> list[str]:
     """Note codes that apply to the literal string, in the documented order."""
     notes = []
     if _DATE_ONLY.fullmatch(s):
         notes.append("date_only")
-    if _TIME.search(s) and not _OFFSET_END.search(s):
+    if _has_time_without_offset(s):
         notes.append("no_offset")
     if _is_nonexistent_date(s):
         notes.append("nonexistent_date")
@@ -184,8 +213,8 @@ def notes_for(s: str) -> list[str]:
         notes.append("hour_24")
     if _SUB_MS.search(s):
         notes.append("sub_millisecond")
-    if _SLASH.match(s):
-        notes.append("slash_date")
+    if code := _slash_note(s):
+        notes.append(code)
     return notes
 
 

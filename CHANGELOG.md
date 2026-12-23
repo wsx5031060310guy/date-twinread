@@ -9,6 +9,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 
 - Show the "this date does not exist" note for every numeric layout that parsers roll over (`20230229`, `2023/02/29`, `2023.02.29`, `2023-2-29`, `02/29/2023`), not only `YYYY-MM-DD`.
+- Stop calling slash dates ambiguous when only one reading is possible (`02/13/2026`, `02/02/2026`). Dates that only work as day/month (`13/02/2026`) get the new note code `day_first_date` instead of `slash_date`.
+- Show the "no UTC offset" note for ISO 8601 times without a colon (`20260308T000000`, `2026-03-08T00`) and for a time followed by a date (`00:00 2026-03-08`), whose `-08` was taken for an offset.
+- Stop showing the "no UTC offset" note when text follows the offset (`23:30:00 GMT-0500 (Eastern Standard Time)`) or the offset is written `-5:00` or `-05:00:00`.
 
 ## [0.2.1] - 2026-12-12
 
