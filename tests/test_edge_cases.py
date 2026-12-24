@@ -408,3 +408,48 @@ def test_python_and_js_readings_with_matching_notes(capsys, value, expected, cod
     }
     assert err == "" and readings == expected
     assert [note["code"] for note in item["notes"]] == codes
+
+
+@pytest.mark.parametrize(
+    "value,expected,codes",
+    [
+        # no parser reads a timestamp string as one; dayjs takes the digits for year, month, day and hour
+        ("1772964000", {"dateutil": None, "Date": None, "dayjs": ("local", "1780-01-09T00:00:00")},
+         ["unix_timestamp"]),
+        ("1772964000000", {"dateutil": None, "Date": None, "dayjs": ("local", "1780-01-09T00:00:00")},
+         ["unix_timestamp"]),
+        ("2026-03-08T10:00:00.123456Z",
+         {"dateutil": ("fixed", "2026-03-08T10:00:00.123456+00:00"), "Date": ("fixed", "2026-03-08T10:00:00.123000+00:00"),
+          "dayjs": ("fixed", "2026-03-08T10:00:00.123000+00:00")}, ["sub_millisecond"]),
+        ("20260308T100000.123456Z",
+         {"dateutil": ("fixed", "2026-03-08T10:00:00.123456+00:00"), "Date": None, "dayjs": None}, ["sub_millisecond"]),
+        # dateutil takes the last number for the year
+        ("26-03-08", {"dateutil": ("none", "2008-03-26T00:00:00"), "Date": None, "dayjs": None}, ["two_digit_year"]),
+        ("Mar 8 26", {"dateutil": ("none", "2026-03-08T00:00:00"), "Date": ("local", "2026-03-08T00:00:00"),
+                      "dayjs": ("local", "2026-03-08T00:00:00")}, []),
+    ],
+)
+def test_timestamp_microsecond_and_two_digit_year_readings(capsys, value, expected, codes):
+    code, doc, err = report(capsys, "--libs", "dateutil,Date,dayjs", value)
+    missing = [lib for lib in doc["libraries"] if lib["status"] != "ok"]
+    if missing:
+        skip_or_fail(", ".join(f"{lib['name']}: {lib['reason']}" for lib in missing))
+    item = doc["inputs"][0]
+    readings = {
+        name: group["reading"] and (group["reading"]["zone"], group["reading"]["value"])
+        for group in item["groups"] for name in group["libraries"]
+    }
+    assert code == 1 and err == "" and readings == expected
+    assert [note["code"] for note in item["notes"]] == codes
+
+
+def test_timestamp_note_shows_the_moment_in_text_and_json(capsys):
+    args = ["--libs", "fromisoformat,dayjs", "1772964000", "1772964000123"]
+    code, doc, _ = report(capsys, *args)
+    if code == 2:
+        skip_or_fail("dayjs not available")
+    texts = [item["notes"][0]["text"] for item in doc["inputs"]]
+    assert "2026-03-08T10:00:00Z" in texts[0] and "2026-03-08T10:00:00.123Z" in texts[1]
+    run(args)
+    out, _ = capsys.readouterr()
+    assert all(f"  note: {text}\n" in out for text in texts)

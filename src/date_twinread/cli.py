@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
 from . import __version__, libs
-from .compare import LIBRARIES, NOTE_TEXT, InputResult, Reading, compare
+from .compare import LIBRARIES, InputResult, Reading, compare, note_text
 
 EXIT_SAME, EXIT_DIFFER, EXIT_TOO_FEW, EXIT_USAGE = 0, 1, 2, 3
 WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
@@ -199,7 +199,7 @@ def render_text(libraries, results: list[InputResult] | None, tz, tz_name) -> st
                 else:
                     out.append("     " + describe(group.reading, tz, tz_name))
             for code in result.notes:
-                out.append(f"  note: {NOTE_TEXT[code]}")
+                out.append(f"  note: {note_text(code, result.input)}")
         out.append("")
     differ = sum(r.status == "differ" for r in results)
     out.append(f"{differ} of {len(results)} inputs read differently.")
@@ -232,7 +232,7 @@ def render_json(libraries, results: list[InputResult] | None, strings, tz, tz_na
             {
                 "input": result.input,
                 "status": result.status,
-                "notes": [{"code": c, "text": NOTE_TEXT[c]} for c in result.notes],
+                "notes": [{"code": c, "text": note_text(c, result.input)} for c in result.notes],
                 "groups": [
                     {
                         "label": g.label,
