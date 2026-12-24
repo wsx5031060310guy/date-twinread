@@ -1,6 +1,6 @@
 """Grouping, group order, difference kinds and notes on synthetic readings."""
 
-from datetime import datetime
+from datetime import date, datetime
 
 import pytest
 
@@ -404,3 +404,107 @@ def test_leap_second_note(s, codes):
 )
 def test_nonexistent_date_note_with_a_two_digit_year(s, codes):
     assert notes_for(s) == codes
+
+
+@pytest.mark.parametrize(
+    "s, codes",
+    [
+        ("-86400", ["unix_timestamp"]),
+        ("-1", ["unix_timestamp"]),
+        ("-946684800", ["unix_timestamp"]),
+        ("-0", []),
+        ("-08", []),
+        ("-86400.5", []),
+        ("--86400", []),
+        ("-86400\n", []),
+        ("-８６４００", []),
+        # without the sign, only 10 or 13 digits are a plausible timestamp
+        ("86400", []),
+    ],
+)
+def test_negative_unix_timestamp_note(s, codes):
+    assert notes_for(s) == codes
+
+
+@pytest.mark.parametrize(
+    "s, moments",
+    [
+        # the number of digits does not tell the unit near 1970: show both
+        ("-86400", "(in seconds, that is 1969-12-31T00:00:00Z; in milliseconds, that is 1969-12-31T23:58:33.600Z)"),
+        ("-86400000", "(in seconds, that is 1967-04-07T00:00:00Z; in milliseconds, that is 1969-12-31T00:00:00.000Z)"),
+        ("-1", "(in seconds, that is 1969-12-31T23:59:59Z; in milliseconds, that is 1969-12-31T23:59:59.999Z)"),
+        ("-946684800", "(in seconds, that is 1940-01-02T00:00:00Z; in milliseconds, that is 1969-12-21T01:01:55.200Z)"),
+    ],
+)
+def test_negative_unix_timestamp_note_text_gives_the_moment(s, moments):
+    text = note_text("unix_timestamp", s)
+    assert text.endswith(moments)
+    assert "10 or 13 digits" not in text
+
+
+@pytest.mark.parametrize(
+    "s, codes",
+    [
+        ("2026-W01-1", ["date_only"]),
+        ("2026W011", ["date_only"]),
+        ("2026-W01", ["date_only"]),
+        ("2026W01", ["date_only"]),
+        ("2026-W01-1T10:00", ["no_offset"]),
+        ("2026-W01-1T10", ["no_offset"]),
+        ("2026W011T100000", ["no_offset"]),
+        ("2026W01T1000", ["no_offset"]),
+        ("2026W011T100000Z", []),
+        ("2026-W01-1T10-08", []),
+        ("2026W011T240000", ["no_offset", "hour_24"]),
+        ("2026-W01-1T24", ["no_offset", "hour_24"]),
+        ("2026W011T235960Z", ["leap_second"]),
+        ("2026W011T100000.123456Z", ["sub_millisecond"]),
+        # 2020 and 2026 have 53 weeks, 2025 has 52
+        ("2020-W53-7", ["date_only"]),
+        ("2026-W53-7", ["date_only"]),
+        ("2025-W53-1", ["date_only", "nonexistent_date"]),
+        ("2025-W53", ["date_only", "nonexistent_date"]),
+        ("2025W531", ["date_only", "nonexistent_date"]),
+        ("2025W531T100000Z", ["nonexistent_date"]),
+        ("2026-W00-1", ["date_only", "nonexistent_date"]),
+        ("2026-W01-0", ["date_only", "nonexistent_date"]),
+        ("2026-W01-8", ["date_only", "nonexistent_date"]),
+        # real days, though the last one is January 2, 10000
+        ("0001-W01-1", ["date_only"]),
+        ("9999-W52-7", ["date_only"]),
+        ("9999-W53-1", ["date_only", "nonexistent_date"]),
+        # not an ISO 8601 layout
+        ("2026-w01-1", []),
+        ("2026-W1-1", []),
+    ],
+)
+def test_week_date_notes(s, codes):
+    assert notes_for(s) == codes
+
+
+def test_week_53_exists_exactly_when_the_calendar_has_it():
+    for year in range(1, 10000):
+        # December 28 is always in the last ISO week of its year
+        exists = date(year, 12, 28).isocalendar().week == 53
+        assert ("nonexistent_date" in notes_for(f"{year:04d}-W53-1")) is not exists, year
+
+
+@pytest.mark.parametrize(
+    "s, js, codes",
+    [
+        ("0001-01-01", Reading("local", datetime(1901, 1, 1)), ["date_only", "early_year"]),
+        ("0001-01-01T00:00:00", Reading("local", datetime(1901, 1, 1)), ["no_offset", "early_year"]),
+        ("00010101", Reading("local", datetime(1901, 1, 1)), ["early_year"]),
+        ("0001/01/01", Reading("local", datetime(2001, 1, 1)), ["early_year"]),
+        ("0001-01-01", Reading("local", datetime(1, 1, 1)), ["date_only"]),
+        ("0100-01-01", Reading("local", datetime(1900, 1, 1)), ["date_only"]),
+        ("9999-12-31", Reading("local", datetime(9999, 12, 31)), ["date_only"]),
+    ],
+)
+def test_early_year_note_when_a_parser_moves_the_year_to_the_1900s(s, js, codes):
+    assert compare(s, {"fromisoformat": NO, "dateutil": Reading("none", datetime(1, 1, 1)), "dayjs": js}).notes == codes
+
+
+def test_early_year_note_when_year_0_is_outside_the_python_range():
+    readings = {"Date": Reading("fixed", utc_us=-62167219200000000), "dayjs": Reading("local", datetime(1900, 1, 1))}
+    assert compare("0000-01-01", readings).notes == ["date_only", "early_year"]

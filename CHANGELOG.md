@@ -9,11 +9,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - New note `unix_timestamp` for strings of 10 or 13 digits: no parser reads them as a timestamp (`dayjs` reads `1772964000` as a date in 1780). The note shows the moment the digits stand for.
+- The `unix_timestamp` note also covers negative timestamps (before 1970) of up to 9 digits: `Date` and `dayjs` read `-86400` as the year 86400. It shows the moment in both seconds and milliseconds, because the number of digits does not tell them apart.
+- New note `early_year` when a parser moves a year from 0000 to 0099 into the 1900s or 2000s: `dayjs` reads `0001-01-01` as 1901-01-01.
 - New note `two_digit_year` when parsers pick different centuries (`Mar 8 69`: 2069 in `dateutil`, 1969 in `Date`) and for `-` or `.` dates such as `26-03-08`.
 - New note `leap_second` for second 60: `dayjs` reads `2016-12-31T23:59:60` as the next midnight and `Date` reads `Sat, 31 Dec 2016 23:59:60 GMT` as 23:59:00, while the others reject them.
 
 ### Fixed
 
+- Show the date-only, "no UTC offset", "this date does not exist", 24:00, second 60 and fractional digit notes for ISO 8601 week dates too (`2026-W01-1`, `2026W011T100000`, and `2025-W53-1`, which `date-fns` rolls over into 2026).
 - Show the "more than 3 fractional digits" note for times without colons (`20260308T100000.123456Z`).
 - Show the "24:00 is the end of the day" note in every layout parsers read as the next midnight (`2026-03-08T24`, `20260308T240000Z`, `2026-03-08t24:00:00Z`, `24:00 2026-03-08`), not only after `T24:` or ` 24:`.
 - Show the "this date does not exist" note for `-` and `.` dates with a two-digit year (`99-02-30`, which `Date` and `dayjs` roll over to March 2, 1999).

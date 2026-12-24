@@ -64,9 +64,12 @@ NOTE_TEXT = {
                       "others expect month/day and reject it",
     "two_digit_year": "two-digit year: parsers can disagree on the century (1969 or 2069) "
                       "and on which number is the year",
+    "early_year": "year 0 to 99 written with four digits: some parsers add 1900 or 2000 to it",
     "unix_timestamp": "10 or 13 digits look like a Unix timestamp, but no parser here reads a string as one: "
                       "convert it to a number first",
 }
+NEGATIVE_TIMESTAMP_TEXT = ("a minus sign and digits can be a Unix timestamp before 1970, but no parser here reads "
+                           "a string as one: convert it to a number first")
 
 
 @dataclass
@@ -145,12 +148,15 @@ def _label(index: int) -> str:
     return letters
 
 
-_DATE_ONLY = re.compile(r"\d{4}-\d{2}-\d{2}", re.ASCII)
+_WEEK = r"\d{4}(?:-W\d{2}(?:-\d)?|W\d{2}\d?)"
+# an ISO 8601 calendar or week date: 2026-03-08, 20260308, 2026-W10-7, 2026W107, 2026-W10
+_ISO_DATE = rf"(?:\d{{4}}(?:-\d{{2}}-\d{{2}}|\d{{4}})|{_WEEK})"
+_DATE_ONLY = re.compile(rf"\d{{4}}-\d{{2}}-\d{{2}}|{_WEEK}", re.ASCII)
 # a clock time, but not the "05:00" of an offset
 _TIME = re.compile(r"(?<![+-])(?<![+-]\d)\d{1,2}:\d{2}", re.ASCII)
 # ISO 8601 times without a colon: 20260308T000000, 2026-03-08T00
 _ISO_TIME_NO_COLON = re.compile(
-    r"\d{4}(?:-\d{2}-\d{2}|\d{4})[Tt ]\d{2}(?:\d{2}(?:\d{2}(?:[.,]\d+)?)?)?", re.ASCII)
+    _ISO_DATE + r"[Tt ]\d{2}(?:\d{2}(?:\d{2}(?:[.,]\d+)?)?)?", re.ASCII)
 _ZONE_END = re.compile(r"(?:[Zz]|(?i: UTC| GMT))\Z", re.ASCII)
 # An offset directly after a clock time. Text may follow it, but "00:00 -08-03-2026" is a date, not an offset.
 _OFFSET_AFTER_TIME = re.compile(
@@ -159,18 +165,21 @@ _OFFSET_AFTER_TIME = re.compile(
     re.ASCII | re.IGNORECASE)
 _YMD = re.compile(r"(\d{4})([-/.])(\d{1,2})\2(\d{1,2})", re.ASCII)
 _YMD_COMPACT = re.compile(r"(\d{4})(\d{2})(\d{2})(?!\d)", re.ASCII)
+_YWD = re.compile(r"(\d{4})(?:-W(\d{2})(?:-(\d))?|W(\d{2})(\d)?)(?!\d)", re.ASCII)
 _SLASH_YEAR_LAST = re.compile(r"(\d{1,2})/(\d{1,2})/(\d{4})(?!\d)", re.ASCII)
-_SUB_MS = re.compile(r"(?::\d{2}|\d{4}(?:-\d{2}-\d{2}|\d{4})[Tt ]\d{6})[.,]\d{4,}", re.ASCII)
+_SUB_MS = re.compile(rf"(?::\d{{2}}|{_ISO_DATE}[Tt ]\d{{6}})[.,]\d{{4,}}", re.ASCII)
 _SLASH = re.compile(r"\d{1,2}/\d{1,2}/\d{2,4}", re.ASCII)
 # slash dates with a two-digit year already get slash_date
 _TWO_DIGIT_YEAR = re.compile(r"(\d{1,2})([-.])(\d{1,2})\2(\d{1,2})(?!\d)", re.ASCII)
 # T24:00, or without a colon after an ISO 8601 date (T24, T2400, T240000), or before the date (24:00 2026-03-08)
 _HOUR_24 = re.compile(
-    r"[Tt ]24:|\A24:|\d{4}(?:-\d{2}-\d{2}|\d{4})[Tt ]24(?:00(?:00)?)?(?!\d)", re.ASCII)
+    r"[Tt ]24:|\A24:|" + _ISO_DATE + r"[Tt ]24(?:00(?:00)?)?(?!\d)", re.ASCII)
 # second 60 of a clock time, but not of an offset
 _LEAP_SECOND = re.compile(
-    r"(?:(?<![+-])(?<![+-]\d)\d{1,2}:\d{2}:|\d{4}(?:-\d{2}-\d{2}|\d{4})[Tt ]\d{4})60(?!\d)", re.ASCII)
-_UNIX_TIMESTAMP = re.compile(r"\d{10}|\d{13}", re.ASCII)
+    r"(?:(?<![+-])(?<![+-]\d)\d{1,2}:\d{2}:|" + _ISO_DATE + r"[Tt ]\d{4})60(?!\d)", re.ASCII)
+# negative: before 1970. Parsers take the shorter ones for a year or a month, and nearly always reject the longer ones
+_UNIX_TIMESTAMP = re.compile(r"\d{10}|\d{13}|-[1-9]\d{0,8}", re.ASCII)
+_EARLY_YEAR = re.compile(r"(00\d{2})(?:[-/.]\d|\d{4}(?!\d))", re.ASCII)
 
 
 def _days_in_month(year: int, month: int) -> int:
@@ -184,8 +193,18 @@ def _date_exists(year: int, month: int, day: int) -> bool:
     return 1 <= month <= 12 and 1 <= day <= _days_in_month(year, month)
 
 
+def _week_date_exists(year: int, week: int, day: int) -> bool:
+    # a year has 53 weeks if it ends on a Thursday, or if the year before ended on a Wednesday
+    def last_weekday(y):  # 0 is Sunday
+        return (y + y // 4 - y // 100 + y // 400) % 7
+    weeks = 53 if last_weekday(year) == 4 or last_weekday(year - 1) == 3 else 52
+    return 1 <= week <= weeks and 1 <= day <= 7
+
+
 def _is_nonexistent_date(s: str) -> bool:
-    """True if s starts with a numeric year, month and day that name no real date."""
+    """True if s starts with a numeric year, month and day, or an ISO 8601 week date, that name no real date."""
+    if m := _YWD.match(s):
+        return not _week_date_exists(int(m[1]), int(m[2] or m[4]), int(m[3] or m[5] or 1))
     if m := _TWO_DIGIT_YEAR.match(s):
         # year first or last, in either century: nonexistent only if no order works
         a, b, c = int(m[1]), int(m[3]), int(m[4])
@@ -246,19 +265,28 @@ def notes_for(s: str) -> list[str]:
 
 def note_text(code: str, s: str) -> str:
     """The note's description; for a Unix timestamp, also the moment the digits stand for."""
-    text = NOTE_TEXT[code]
-    if code == "unix_timestamp":
-        ms = len(s) == 13
-        moment = datetime(1970, 1, 1) + timedelta(**{"milliseconds" if ms else "seconds": int(s)})
-        text += (f" (in {'milliseconds' if ms else 'seconds'}, that is "
-                 f"{moment.isoformat(timespec='milliseconds' if ms else 'seconds')}Z)")
-    return text
+    if code != "unix_timestamp":
+        return NOTE_TEXT[code]
+    if s.startswith("-"):
+        # near 1970 the number of digits does not tell the unit
+        text, units = NEGATIVE_TIMESTAMP_TEXT, ("seconds", "milliseconds")
+    else:
+        text, units = NOTE_TEXT[code], ("milliseconds" if len(s) == 13 else "seconds",)
+    moments = (f"in {unit}, that is "
+               f"{(datetime(1970, 1, 1) + timedelta(**{unit: int(s)})).isoformat(timespec=unit)}Z" for unit in units)
+    return f"{text} ({'; '.join(moments)})"
 
 
 def _century_apart(readings) -> bool:
     """True if two readings are the same day of the year, 100 years apart."""
     days = {(r.value.year, r.value.month, r.value.day) for r in readings if r.value is not None}
     return any((year + 100, month, day) in days for year, month, day in days)
+
+
+def _early_year_moved(s: str, readings) -> bool:
+    """True if s starts with a year from 0000 to 0099 and a parser reads it as 19xx or 20xx."""
+    m = _EARLY_YEAR.match(s)
+    return bool(m) and any(r.value is not None and r.value.year - int(m[1]) in (1900, 2000) for r in readings)
 
 
 def compare(s: str, readings: dict[str, Reading]) -> InputResult:
@@ -268,4 +296,6 @@ def compare(s: str, readings: dict[str, Reading]) -> InputResult:
     notes = notes_for(s) if status == "differ" else []
     if "two_digit_year" not in notes and _century_apart(readings.values()):
         notes.append("two_digit_year")
+    if status == "differ" and _early_year_moved(s, readings.values()):
+        notes.append("early_year")
     return InputResult(input=s, status=status, groups=groups, notes=notes)

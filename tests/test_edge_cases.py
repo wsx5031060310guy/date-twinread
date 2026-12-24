@@ -485,3 +485,46 @@ def test_midnight_leap_second_and_two_digit_year_readings(capsys, value, expecte
     }
     assert code == 1 and err == "" and readings == expected
     assert [note["code"] for note in item["notes"]] == codes
+
+
+NO_ZONE_AND_LOCAL = {"fromisoformat": "none", "Date": "fixed", "dayjs": "local", "luxon": "local", "date-fns": "local"}
+
+
+@pytest.mark.parametrize(
+    "value,expected,codes",
+    [
+        # Date and dayjs take the digits for the year 86400
+        ("-86400", {"fromisoformat": None, "Date": ("local", None), "dayjs": ("local", None),
+                    "luxon": None, "date-fns": None}, ["unix_timestamp"]),
+        ("2026-W01-1", {"fromisoformat": ("none", "2025-12-29T00:00:00"), "Date": None, "dayjs": None,
+                        "luxon": ("local", "2025-12-29T00:00:00"), "date-fns": ("local", "2025-12-29T00:00:00")},
+         ["date_only"]),
+        # 2025 has 52 weeks: date-fns rolls over into 2026-W01
+        ("2025-W53-1", {"fromisoformat": None, "Date": None, "dayjs": None, "luxon": None,
+                        "date-fns": ("local", "2025-12-29T00:00:00")}, ["date_only", "nonexistent_date"]),
+        ("0001-01-01", {"fromisoformat": ("none", "0001-01-01T00:00:00"), "Date": ("fixed", "0001-01-01T00:00:00+00:00"),
+                        "dayjs": ("local", "1901-01-01T00:00:00"), "luxon": ("local", "0001-01-01T00:00:00"),
+                        "date-fns": ("local", "0001-01-01T00:00:00")}, ["date_only", "early_year"]),
+        ("9999-12-31", {name: (zone, "9999-12-31T00:00:00" + ("+00:00" if zone == "fixed" else ""))
+                        for name, zone in NO_ZONE_AND_LOCAL.items()}, ["date_only"]),
+    ],
+)
+def test_negative_timestamp_week_date_and_extreme_year_readings(capsys, value, expected, codes):
+    args = ["--libs", ",".join(NO_ZONE_AND_LOCAL), value]
+    code, doc, err = report(capsys, *args)
+    missing = [lib for lib in doc["libraries"] if lib["status"] != "ok"]
+    if missing:
+        skip_or_fail(", ".join(f"{lib['name']}: {lib['reason']}" for lib in missing))
+    item = doc["inputs"][0]
+    readings = {
+        name: group["reading"] and (group["reading"]["zone"], group["reading"]["value"])
+        for group in item["groups"] for name in group["libraries"]
+    }
+    assert code == 1 and err == "" and readings == expected
+    assert [note["code"] for note in item["notes"]] == codes
+    # the text report shows the same groups and notes
+    assert run(args) == 1
+    out, _ = capsys.readouterr()
+    assert f"DIFF  {value}  {len(item['groups'])} different readings\n" in out
+    assert all(f"  {group['label']}  {', '.join(group['libraries'])}" in out for group in item["groups"])
+    assert all(f"  note: {note['text']}\n" in out for note in item["notes"])
