@@ -56,6 +56,8 @@ NOTE_TEXT = {
     "no_offset": "no UTC offset: each parser picks UTC, the machine's time zone, or none",
     "nonexistent_date": "this date does not exist: some parsers roll it over into another date instead of rejecting it",
     "hour_24": "24:00 is the end of the day in ISO 8601: some parsers read it as the next midnight, others reject it",
+    "leap_second": "second 60 is a leap second: most parsers reject it, others roll it over into the next minute "
+                   "or drop it",
     "sub_millisecond": "more than 3 fractional digits: JavaScript keeps milliseconds only",
     "slash_date": "slash dates are ambiguous: month/day in the US, day/month in most other places",
     "day_first_date": "the first number is over 12, so only day/month works: some parsers read it that way, "
@@ -161,7 +163,13 @@ _SLASH_YEAR_LAST = re.compile(r"(\d{1,2})/(\d{1,2})/(\d{4})(?!\d)", re.ASCII)
 _SUB_MS = re.compile(r"(?::\d{2}|\d{4}(?:-\d{2}-\d{2}|\d{4})[Tt ]\d{6})[.,]\d{4,}", re.ASCII)
 _SLASH = re.compile(r"\d{1,2}/\d{1,2}/\d{2,4}", re.ASCII)
 # slash dates with a two-digit year already get slash_date
-_TWO_DIGIT_YEAR = re.compile(r"\d{1,2}([-.])\d{1,2}\1\d{1,2}(?!\d)", re.ASCII)
+_TWO_DIGIT_YEAR = re.compile(r"(\d{1,2})([-.])(\d{1,2})\2(\d{1,2})(?!\d)", re.ASCII)
+# T24:00, or without a colon after an ISO 8601 date (T24, T2400, T240000), or before the date (24:00 2026-03-08)
+_HOUR_24 = re.compile(
+    r"[Tt ]24:|\A24:|\d{4}(?:-\d{2}-\d{2}|\d{4})[Tt ]24(?:00(?:00)?)?(?!\d)", re.ASCII)
+# second 60 of a clock time, but not of an offset
+_LEAP_SECOND = re.compile(
+    r"(?:(?<![+-])(?<![+-]\d)\d{1,2}:\d{2}:|\d{4}(?:-\d{2}-\d{2}|\d{4})[Tt ]\d{4})60(?!\d)", re.ASCII)
 _UNIX_TIMESTAMP = re.compile(r"\d{10}|\d{13}", re.ASCII)
 
 
@@ -178,6 +186,11 @@ def _date_exists(year: int, month: int, day: int) -> bool:
 
 def _is_nonexistent_date(s: str) -> bool:
     """True if s starts with a numeric year, month and day that name no real date."""
+    if m := _TWO_DIGIT_YEAR.match(s):
+        # year first or last, in either century: nonexistent only if no order works
+        a, b, c = int(m[1]), int(m[3]), int(m[4])
+        orders = ((a, b, c), (c, a, b), (c, b, a))
+        return not any(_date_exists(century + y, mo, d) for century in (1900, 2000) for y, mo, d in orders)
     if m := _YMD.match(s):
         return not _date_exists(int(m[1]), int(m[3]), int(m[4]))
     if m := _YMD_COMPACT.match(s):
@@ -216,8 +229,10 @@ def notes_for(s: str) -> list[str]:
         notes.append("no_offset")
     if _is_nonexistent_date(s):
         notes.append("nonexistent_date")
-    if "T24:" in s or " 24:" in s:
+    if _HOUR_24.search(s):
         notes.append("hour_24")
+    if _LEAP_SECOND.search(s):
+        notes.append("leap_second")
     if _SUB_MS.search(s):
         notes.append("sub_millisecond")
     if code := _slash_note(s):

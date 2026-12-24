@@ -337,3 +337,70 @@ def test_two_digit_year_note_when_readings_are_a_century_apart(s, python, js, co
         "dayjs": Reading("local", utc_us=253637146800000000),
     }
     assert compare(s, readings).notes == codes
+
+
+@pytest.mark.parametrize(
+    "s, codes",
+    [
+        ("2026-03-08t24:00:00Z", ["hour_24"]),
+        ("2026-03-08T24", ["no_offset", "hour_24"]),
+        ("2026-03-08 24", ["no_offset", "hour_24"]),
+        ("20260308T2400", ["no_offset", "hour_24"]),
+        ("20260308T240000", ["no_offset", "hour_24"]),
+        ("20260308T240000Z", ["hour_24"]),
+        ("20260308T240000.000+0800", ["hour_24"]),
+        ("24:00 2026-03-08", ["no_offset", "hour_24"]),
+        # 24 as a day, minute, second or year is not the hour 24
+        ("2026-03-24T00:00:00Z", []),
+        ("2026-03-08T10:24:24Z", []),
+        ("20260324T002400Z", []),
+        ("Mar 8 2024 10:00Z", []),
+        ("20260308 2430", ["no_offset"]),
+    ],
+)
+def test_hour_24_note_in_every_layout(s, codes):
+    assert notes_for(s) == codes
+
+
+@pytest.mark.parametrize(
+    "s, codes",
+    [
+        ("2016-12-31T23:59:60Z", ["leap_second"]),
+        ("2016-12-31T23:59:60", ["no_offset", "leap_second"]),
+        ("2017-01-01T07:59:60+08:00", ["leap_second"]),
+        ("2016-12-31T23:59:60.1234Z", ["leap_second", "sub_millisecond"]),
+        ("20161231T235960", ["no_offset", "leap_second"]),
+        ("20161231T235960Z", ["leap_second"]),
+        ("Sat, 31 Dec 2016 23:59:60 GMT", ["leap_second"]),
+        # 60 anywhere but in the seconds is not a leap second
+        ("2016-12-31T23:59:59.60Z", []),
+        ("2016-12-31T23:60:00Z", []),
+        ("2016-12-31T23:60Z", []),
+        ("2016-12-31T23:59:59+05:00:60", []),
+        ("2016-12-31T23:59:600Z", []),
+    ],
+)
+def test_leap_second_note(s, codes):
+    assert notes_for(s) == codes
+
+
+@pytest.mark.parametrize(
+    "s, codes",
+    [
+        ("99-12-31", ["two_digit_year"]),
+        ("31.12.99", ["two_digit_year"]),
+        ("99-02-30", ["nonexistent_date", "two_digit_year"]),
+        ("99-02-29", ["nonexistent_date", "two_digit_year"]),
+        ("99.04.31 10:00Z", ["nonexistent_date", "two_digit_year"]),
+        ("02-30-99", ["nonexistent_date", "two_digit_year"]),
+        ("31-04-99", ["nonexistent_date", "two_digit_year"]),
+        ("96-02-29", ["two_digit_year"]),
+        # 2000 was a leap year, 1900 was not: the date exists in one of the centuries
+        ("00-02-29", ["two_digit_year"]),
+        # nonexistent as year-month-day, but real when the last number is the year
+        ("26-02-30", ["two_digit_year"]),
+        ("30-02-26", ["two_digit_year"]),
+    ],
+)
+def test_nonexistent_date_note_with_a_two_digit_year(s, codes):
+    assert notes_for(s) == codes
