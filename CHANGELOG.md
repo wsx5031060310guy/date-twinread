@@ -13,6 +13,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - New note `early_year` when a parser moves a year from 0000 to 0099 into the 1900s or 2000s: `dayjs` reads `0001-01-01` as 1901-01-01.
 - New note `two_digit_year` when parsers pick different centuries (`Mar 8 69`: 2069 in `dateutil`, 1969 in `Date`) and for `-` or `.` dates such as `26-03-08`.
 - New note `leap_second` for second 60: `dayjs` reads `2016-12-31T23:59:60` as the next midnight and `Date` reads `Sat, 31 Dec 2016 23:59:60 GMT` as 23:59:00, while the others reject them.
+- New note `basic_format` for ISO 8601 basic format date-times such as `20260401T120000Z`, which `Date` and `dayjs` reject while the others read them.
+- New note `rounded_up` when a parser rounds the fraction up: `date-fns` reads `2026-04-01T23:59:59.9999999Z` as the next midnight, while the others stay on April 1.
+- New note `weekday_mismatch` for RFC 2822 dates with the wrong weekday (`Mon, 01 Apr 2026 12:00:00 GMT`, a Wednesday): every parser that accepts them ignores the weekday.
 
 ### Fixed
 

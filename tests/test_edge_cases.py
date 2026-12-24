@@ -528,3 +528,41 @@ def test_negative_timestamp_week_date_and_extreme_year_readings(capsys, value, e
     assert f"DIFF  {value}  {len(item['groups'])} different readings\n" in out
     assert all(f"  {group['label']}  {', '.join(group['libraries'])}" in out for group in item["groups"])
     assert all(f"  note: {note['text']}\n" in out for note in item["notes"])
+
+
+@pytest.mark.parametrize(
+    "value,expected,codes",
+    [
+        ("20260401T120000Z",
+         {**dict.fromkeys(["fromisoformat", "dateutil", "pandas", "luxon", "date-fns"], "2026-04-01T12:00:00+00:00"),
+          "Date": None, "dayjs": None}, ["basic_format"]),
+        # date-fns reads the seconds as a float: enough nines become the next second, here the next day
+        ("2026-04-01T23:59:59.9999999Z",
+         {**dict.fromkeys(["fromisoformat", "dateutil", "pandas"], "2026-04-01T23:59:59.999999+00:00"),
+          **dict.fromkeys(["Date", "dayjs", "luxon"], "2026-04-01T23:59:59.999000+00:00"),
+          "date-fns": "2026-04-02T00:00:00+00:00"}, ["sub_millisecond", "rounded_up"]),
+        # with six nines it does so only before 1970
+        ("1969-12-31T23:59:59.999999Z",
+         {**dict.fromkeys(["fromisoformat", "dateutil", "pandas"], "1969-12-31T23:59:59.999999+00:00"),
+          **dict.fromkeys(["Date", "dayjs", "luxon"], "1969-12-31T23:59:59.999000+00:00"),
+          "date-fns": "1970-01-01T00:00:00+00:00"}, ["sub_millisecond", "rounded_up"]),
+        ("2026-04-01T23:59:59.999999Z",
+         {**dict.fromkeys(["fromisoformat", "dateutil", "pandas"], "2026-04-01T23:59:59.999999+00:00"),
+          **dict.fromkeys(["Date", "dayjs", "luxon", "date-fns"], "2026-04-01T23:59:59.999000+00:00")},
+         ["sub_millisecond"]),
+        # a Wednesday: every parser that accepts it ignores the "Mon"
+        ("Mon, 01 Apr 2026 12:00:00 GMT",
+         {**dict.fromkeys(["dateutil", "pandas", "Date", "dayjs"], "2026-04-01T12:00:00+00:00"),
+          "fromisoformat": None, "luxon": None, "date-fns": None}, ["weekday_mismatch"]),
+    ],
+)
+def test_basic_format_rounded_fraction_and_weekday_readings(capsys, value, expected, codes):
+    code, doc, err = report(capsys, value)
+    missing = [lib for lib in doc["libraries"] if lib["status"] != "ok"]
+    if missing:
+        skip_or_fail(", ".join(f"{lib['name']}: {lib['reason']}" for lib in missing))
+    item = doc["inputs"][0]
+    readings = {name: group["reading"] and group["reading"]["value"]
+                for group in item["groups"] for name in group["libraries"]}
+    assert code == 1 and err == "" and readings == expected
+    assert [note["code"] for note in item["notes"]] == codes
