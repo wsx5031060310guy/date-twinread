@@ -110,7 +110,7 @@ Each string is compared independently, considering only available parsers (skipp
 | `zone_assumption` | both have different `zone` and same millisecond | same clock time, different time zone |
 | `different_time` | none of the above hold | reads a different date or time |
 
-4. **Notes**: attached only when status is `differ`, based solely on the literal input string, in the order below:
+4. **Notes**: attached only when status is `differ`, based on the literal input string (only `two_digit_year` also looks at the readings), in the order below:
 
 | Code | Condition | Description text |
 |---|---|---|
@@ -118,9 +118,11 @@ Each string is compared independently, considering only available parsers (skipp
 | `no_offset` | contains a clock time (`\d{1,2}:\d{2}`, not itself part of an offset) and neither ends with `Z`/`z`, ` UTC`, or ` GMT` (case-insensitive) nor has `Z`, `UTC`, `GMT`, or a numeric offset (`-05:00`, `-0500`, `-05`, `-5:00`, `-05:00:00`, `GMT-0500`) directly after a clock time (AM/PM may come between); or the entire string is an ISO 8601 date and time without a colon or offset (`20260308T000000`, `2026-03-08T00`) | no UTC offset: each parser picks UTC, the machine's time zone, or none |
 | `nonexistent_date` | starts with a numeric date that does not exist (month not in 1–12, or day not in that month): year-month-day separated by `-`, `/` or `.` (one- or two-digit month and day), compact `YYYYMMDD` not followed by another digit, or a slash date ending in a four-digit year that exists neither as month/day nor as day/month | this date does not exist: some parsers roll it over into another date instead of rejecting it |
 | `hour_24` | contains `T24:` or ` 24:` | 24:00 is the end of the day in ISO 8601: some parsers read it as the next midnight, others reject it |
-| `sub_millisecond` | matches `:\d{2}[.,]\d{4,}` | more than 3 fractional digits: JavaScript keeps milliseconds only |
+| `sub_millisecond` | matches `:\d{2}[.,]\d{4,}`, or an ISO 8601 date and `HHMMSS` time without colons followed by `[.,]\d{4,}` (`20260308T100000.123456Z`) | more than 3 fractional digits: JavaScript keeps milliseconds only |
 | `slash_date` | starts with `^\d{1,2}/\d{1,2}/\d{2,4}`; with a four-digit year, only if month/day and day/month are both real dates and differ | slash dates are ambiguous: month/day in the US, day/month in most other places |
 | `day_first_date` | starts with a slash date ending in a four-digit year that exists as day/month but not as month/day | the first number is over 12, so only day/month works: some parsers read it that way, others expect month/day and reject it |
+| `two_digit_year` | starts with three one- or two-digit numbers separated by `-` or `.` (`26-03-08`, `03.04.69`); or, in any layout, two readings fall on the same month and day exactly 100 years apart (`Mar 8 69`) | two-digit year: parsers can disagree on the century (1969 or 2069) and on which number is the year |
+| `unix_timestamp` | entire string is 10 or 13 ASCII digits | 10 or 13 digits look like a Unix timestamp, but no parser here reads a string as one: convert it to a number first — followed by the moment those digits stand for: ` (in seconds, that is 2026-03-08T10:00:00Z)`, or `in milliseconds` for 13 digits |
 
 ## Exit Codes
 

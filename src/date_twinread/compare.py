@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 
 LIBRARIES = ["fromisoformat", "dateutil", "pandas", "Date", "dayjs", "luxon", "date-fns"]
 PYTHON_LIBRARIES = LIBRARIES[:3]
@@ -60,6 +60,10 @@ NOTE_TEXT = {
     "slash_date": "slash dates are ambiguous: month/day in the US, day/month in most other places",
     "day_first_date": "the first number is over 12, so only day/month works: some parsers read it that way, "
                       "others expect month/day and reject it",
+    "two_digit_year": "two-digit year: parsers can disagree on the century (1969 or 2069) "
+                      "and on which number is the year",
+    "unix_timestamp": "10 or 13 digits look like a Unix timestamp, but no parser here reads a string as one: "
+                      "convert it to a number first",
 }
 
 
@@ -154,8 +158,11 @@ _OFFSET_AFTER_TIME = re.compile(
 _YMD = re.compile(r"(\d{4})([-/.])(\d{1,2})\2(\d{1,2})", re.ASCII)
 _YMD_COMPACT = re.compile(r"(\d{4})(\d{2})(\d{2})(?!\d)", re.ASCII)
 _SLASH_YEAR_LAST = re.compile(r"(\d{1,2})/(\d{1,2})/(\d{4})(?!\d)", re.ASCII)
-_SUB_MS = re.compile(r":\d{2}[.,]\d{4,}", re.ASCII)
+_SUB_MS = re.compile(r"(?::\d{2}|\d{4}(?:-\d{2}-\d{2}|\d{4})[Tt ]\d{6})[.,]\d{4,}", re.ASCII)
 _SLASH = re.compile(r"\d{1,2}/\d{1,2}/\d{2,4}", re.ASCII)
+# slash dates with a two-digit year already get slash_date
+_TWO_DIGIT_YEAR = re.compile(r"\d{1,2}([-.])\d{1,2}\1\d{1,2}(?!\d)", re.ASCII)
+_UNIX_TIMESTAMP = re.compile(r"\d{10}|\d{13}", re.ASCII)
 
 
 def _days_in_month(year: int, month: int) -> int:
@@ -215,7 +222,28 @@ def notes_for(s: str) -> list[str]:
         notes.append("sub_millisecond")
     if code := _slash_note(s):
         notes.append(code)
+    if _TWO_DIGIT_YEAR.match(s):
+        notes.append("two_digit_year")
+    if _UNIX_TIMESTAMP.fullmatch(s):
+        notes.append("unix_timestamp")
     return notes
+
+
+def note_text(code: str, s: str) -> str:
+    """The note's description; for a Unix timestamp, also the moment the digits stand for."""
+    text = NOTE_TEXT[code]
+    if code == "unix_timestamp":
+        ms = len(s) == 13
+        moment = datetime(1970, 1, 1) + timedelta(**{"milliseconds" if ms else "seconds": int(s)})
+        text += (f" (in {'milliseconds' if ms else 'seconds'}, that is "
+                 f"{moment.isoformat(timespec='milliseconds' if ms else 'seconds')}Z)")
+    return text
+
+
+def _century_apart(readings) -> bool:
+    """True if two readings are the same day of the year, 100 years apart."""
+    days = {(r.value.year, r.value.month, r.value.day) for r in readings if r.value is not None}
+    return any((year + 100, month, day) in days for year, month, day in days)
 
 
 def compare(s: str, readings: dict[str, Reading]) -> InputResult:
@@ -223,4 +251,6 @@ def compare(s: str, readings: dict[str, Reading]) -> InputResult:
     groups = group_readings(readings)
     status = "same" if len(groups) <= 1 else "differ"
     notes = notes_for(s) if status == "differ" else []
+    if "two_digit_year" not in notes and _century_apart(readings.values()):
+        notes.append("two_digit_year")
     return InputResult(input=s, status=status, groups=groups, notes=notes)

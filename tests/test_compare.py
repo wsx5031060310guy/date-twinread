@@ -4,7 +4,9 @@ from datetime import datetime
 
 import pytest
 
-from date_twinread.compare import Reading, compare, difference_kind, group_readings, notes_for
+from date_twinread.compare import (
+    NOTE_TEXT, Reading, compare, difference_kind, group_readings, note_text, notes_for,
+)
 
 T = datetime(2026, 3, 8, 10, 0)
 T_US = datetime(2026, 3, 8, 10, 0, 0, 123456)
@@ -240,3 +242,98 @@ def test_no_offset_note_when_there_is_no_offset(s):
 )
 def test_no_offset_note_is_absent_when_an_offset_is_given(s):
     assert notes_for(s) == []
+
+
+@pytest.mark.parametrize(
+    "s, codes",
+    [
+        ("1772964000", ["unix_timestamp"]),
+        ("1772964000000", ["unix_timestamp"]),
+        # digits that also spell a year, month, day and hour are still a plausible timestamp
+        ("1712123123", ["unix_timestamp"]),
+        # other lengths, signs, spaces and non-ASCII digits are not flagged
+        ("", []),
+        (" ", []),
+        ("20260308", []),
+        ("177296400", []),
+        ("17729640000", []),
+        ("20260308100000", []),
+        ("-1772964000", []),
+        ("1772964000Z", []),
+        ("1772964000\n", []),
+        ("１７７２９６４０００", []),
+    ],
+)
+def test_unix_timestamp_note(s, codes):
+    assert notes_for(s) == codes
+
+
+@pytest.mark.parametrize(
+    "s, moment",
+    [
+        ("1772964000", "seconds, that is 2026-03-08T10:00:00Z"),
+        ("0000000000", "seconds, that is 1970-01-01T00:00:00Z"),
+        ("9999999999", "seconds, that is 2286-11-20T17:46:39Z"),
+        ("1772964000123", "milliseconds, that is 2026-03-08T10:00:00.123Z"),
+        ("9999999999999", "milliseconds, that is 2286-11-20T17:46:39.999Z"),
+    ],
+)
+def test_unix_timestamp_note_text_gives_the_moment(s, moment):
+    assert moment in note_text("unix_timestamp", s)
+
+
+def test_other_note_texts_do_not_depend_on_the_input():
+    assert all(note_text(code, "2026-03-08") == text for code, text in NOTE_TEXT.items() if code != "unix_timestamp")
+
+
+@pytest.mark.parametrize(
+    "s, codes",
+    [
+        ("20260308T100000.123456Z", ["sub_millisecond"]),
+        ("20260308T100000,123456+0800", ["sub_millisecond"]),
+        ("2026-03-08T100000.123456Z", ["sub_millisecond"]),
+        ("20260308T100000.123456", ["no_offset", "sub_millisecond"]),
+        ("2026-03-08T10:00:00.123456Z", ["sub_millisecond"]),
+        ("20260308T100000.123Z", []),
+        ("20260308T100000Z", []),
+    ],
+)
+def test_sub_millisecond_note_with_and_without_colons(s, codes):
+    assert notes_for(s) == codes
+
+
+@pytest.mark.parametrize(
+    "s, codes",
+    [
+        ("26-03-08", ["two_digit_year"]),
+        ("3-4-26", ["two_digit_year"]),
+        ("03.04.69", ["two_digit_year"]),
+        ("26-03-08T10:00:00Z", ["two_digit_year"]),
+        ("03-04-2026", []),
+        ("2026-03-08T10:00:00Z", []),
+        ("03-04.26", []),
+    ],
+)
+def test_two_digit_year_note_for_numeric_dates(s, codes):
+    assert notes_for(s) == codes
+
+
+@pytest.mark.parametrize(
+    "s, python, js, codes",
+    [
+        ("Mar 8 69", datetime(2069, 3, 8), datetime(1969, 3, 8), ["two_digit_year"]),
+        ("03/04/69", datetime(2069, 3, 4), datetime(1969, 3, 4), ["slash_date", "two_digit_year"]),
+        ("03-04-69", datetime(2069, 3, 4), datetime(1969, 3, 4), ["two_digit_year"]),
+        ("Mar 8 26", datetime(2026, 3, 8), datetime(2026, 3, 8), []),
+        # 100 years apart, but not the same day: not a century guess
+        ("190808", datetime(2008, 8, 19), datetime(1908, 8, 1), []),
+    ],
+)
+def test_two_digit_year_note_when_readings_are_a_century_apart(s, python, js, codes):
+    readings = {
+        "fromisoformat": NO,
+        "dateutil": Reading("none", python),
+        "Date": Reading("local", js),
+        "dayjs": Reading("local", utc_us=253637146800000000),
+    }
+    assert compare(s, readings).notes == codes
