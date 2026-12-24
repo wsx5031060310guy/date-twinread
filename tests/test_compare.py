@@ -599,3 +599,153 @@ def test_rounded_up_note(s, python, js, codes):
 )
 def test_weekday_mismatch_note(s, codes):
     assert notes_for(s) == codes
+
+
+@pytest.mark.parametrize(
+    "s, codes",
+    [
+        ("20161231235960", ["leap_second"]),
+        ("20161231235959", []),
+        ("20161231236060", []),
+        ("20161231245960", []),
+        # not a date and a time
+        ("20161331235960", []),
+        ("20161232235960", []),
+        ("201612312359600", []),
+        ("２０１６1231235960", []),
+    ],
+)
+def test_leap_second_note_for_14_digits(s, codes):
+    assert notes_for(s) == codes
+
+
+@pytest.mark.parametrize(
+    "s, moved, codes",
+    [
+        # second 60 and 24:00 on December 31 also roll over into the next year
+        ("0099-12-31T23:59:60", datetime(2000, 1, 1), ["no_offset", "leap_second", "early_year"]),
+        ("0000-12-31T23:59:60", datetime(1901, 1, 1), ["no_offset", "leap_second", "year_zero", "early_year"]),
+        ("0099-12-31T24:00:00", datetime(2000, 1, 1), ["no_offset", "hour_24", "early_year"]),
+        ("0099-12-31T23:59:59", datetime(1999, 12, 31, 23, 59, 59), ["no_offset", "early_year"]),
+        # only the first moment of the next year is a rollover
+        ("0099-12-31T23:59:59", datetime(2000, 1, 2), ["no_offset"]),
+        ("0099-12-31T23:59:59", datetime(1, 1, 1), ["no_offset"]),
+    ],
+)
+def test_early_year_note_after_a_rollover_into_the_next_year(s, moved, codes):
+    assert compare(s, {"fromisoformat": NO, "dayjs": Reading("local", moved)}).notes == codes
+
+
+YEAR_0 = Reading("fixed", utc_us=-62167219200000000)
+YEAR_10000 = Reading("fixed", utc_us=253402300800000000)
+
+
+@pytest.mark.parametrize(
+    "s, codes",
+    [
+        ("0000-01-01", ["date_only", "year_zero"]),
+        ("0000-01-01T00:00:00Z", ["year_zero"]),
+        ("0000-W01-1", ["date_only", "year_zero"]),
+        ("0000-02-29T00:00:00Z", ["year_zero"]),  # year 0 is a leap year
+        ("0000-02-30T00:00:00Z", ["nonexistent_date", "year_zero"]),
+        ("00000101", ["year_zero"]),
+        ("00000101T000000Z", ["year_zero", "basic_format"]),
+        ("+000000-01-01T00:00:00Z", ["year_zero"]),
+        ("0001-01-01T00:00:00Z", []),
+        ("0000", []),
+        ("0000000000", ["unix_timestamp"]),
+        ("００００-01-01T00:00:00Z", []),
+    ],
+)
+def test_year_zero_note(s, codes):
+    assert compare(s, {"fromisoformat": NO, "Date": YEAR_0}).notes == codes
+
+
+@pytest.mark.parametrize(
+    "s, codes",
+    [
+        ("+010000-01-01T00:00:00Z", ["expanded_year"]),
+        ("+010000-01-01T00:00:00", ["no_offset", "expanded_year"]),
+        ("+010000-01-01T00", ["no_offset", "expanded_year"]),
+        ("+010000-01-01T000000", ["no_offset", "expanded_year"]),
+        ("+0100000101T000000", ["no_offset", "expanded_year"]),
+        ("+0100000101T000000Z", ["expanded_year"]),
+        ("+010000-01-01", ["date_only", "expanded_year"]),
+        ("+010000-W01-1", ["date_only", "expanded_year"]),
+        ("-000001-01-01T00:00:00Z", ["expanded_year"]),
+        ("+002026-03-08T10:00:00Z", ["expanded_year"]),
+        ("10000-01-01", ["expanded_year"]),
+        ("+10000-01-01", ["expanded_year"]),
+        # dates that do not exist; the years 10000 and -4 are leap years, 10001 and -1 are not
+        ("+010000-02-29", ["date_only", "expanded_year"]),
+        ("+010001-02-29", ["date_only", "nonexistent_date", "expanded_year"]),
+        ("+010000-02-30T00:00:00Z", ["nonexistent_date", "expanded_year"]),
+        ("+0100000230T000000Z", ["nonexistent_date", "expanded_year"]),
+        ("+002025-W53-1", ["date_only", "nonexistent_date", "expanded_year"]),
+        ("-000004-02-29", ["date_only", "expanded_year"]),
+        ("-000001-02-29", ["date_only", "nonexistent_date", "expanded_year"]),
+        ("10000-02-30", ["nonexistent_date", "expanded_year"]),
+        ("+010000-12-31T23:59:60", ["no_offset", "leap_second", "expanded_year"]),
+        # timestamps, numbers, four-digit years and other digits
+        ("-2208988800", []),
+        ("+010000", []),
+        ("12345-67", []),
+        ("9999-12-31T00:00:00Z", []),
+        ("+０１００００-01-01T00:00:00Z", []),
+    ],
+)
+def test_expanded_year_note(s, codes):
+    assert compare(s, {"fromisoformat": NO, "Date": YEAR_10000}).notes == codes
+
+
+@pytest.mark.parametrize("s", ["0000-01-01T00:00:00Z", "+010000-01-01T00:00:00Z"])
+def test_year_notes_only_when_python_rejects_what_another_parser_reads(s):
+    # the notes say that the Python parsers reject the string
+    assert compare(s, {"dateutil": Reading("fixed", T), "Date": YEAR_0, "luxon": NO}).notes == []
+    assert compare(s, {"Date": YEAR_0, "dayjs": Reading("local", utc_us=YEAR_0.utc_us)}).notes == []
+    assert compare(s, {"fromisoformat": NO, "Date": NO}).notes == []
+
+
+@pytest.mark.parametrize(
+    "s, codes",
+    [
+        ("2026-03-08t10:00:00z", ["lowercase_tz"]),
+        ("2026-03-08t10:00:00Z", ["lowercase_tz"]),
+        ("2026-03-08T10:00:00z", ["lowercase_tz"]),
+        ("2026-03-08t10:00:00+08:00", ["lowercase_tz"]),
+        ("2026-03-08t10:00:00", ["no_offset", "lowercase_tz"]),
+        ("2026-03-08 10:00 z", ["lowercase_tz"]),
+        ("2026/03/08 10:00z", ["lowercase_tz"]),
+        ("2026-03-08t10z", ["lowercase_tz"]),
+        ("2026-W10-7t10:00:00Z", ["lowercase_tz"]),
+        ("2026-03-08t10:00:00.1234567z", ["sub_millisecond", "lowercase_tz"]),
+        ("2026-03-08t24:00:00z", ["hour_24", "lowercase_tz"]),
+        ("20260308t100000z", ["lowercase_tz", "basic_format"]),
+        ("20260308T100000z", ["lowercase_tz", "basic_format"]),
+        ("+010000-01-01t00:00:00z", ["expanded_year", "lowercase_tz"]),
+        # rejected in upper case too
+        ("2016-12-31t23:59:60", ["no_offset", "leap_second"]),
+        ("2026-02-30t10:00:00z", ["nonexistent_date"]),
+        # upper case, or no ISO 8601 letter at all
+        ("2026-03-08T10:00:00Z", []),
+        ("2026-03-08 10:00 cz", []),
+        ("Sat 8 Mar 2026z", []),
+        ("2026-03-08t", []),
+        ("2026-03-08T10:00:00z\n", []),
+    ],
+)
+def test_lowercase_tz_note(s, codes):
+    assert compare(s, {"fromisoformat": NO, "luxon": Reading("fixed", T)}).notes == codes
+
+
+def test_lowercase_tz_note_only_when_the_case_can_explain_the_difference():
+    # pandas drops the z: same clock time, no time zone
+    dropped = {"dateutil": Reading("fixed", T), "pandas": Reading("none", T)}
+    assert compare("2026-03-08T10:00:00z", dropped).notes == ["lowercase_tz"]
+    assert compare("2026-03-08 10:00z", dropped).notes == ["lowercase_tz"]
+    # nobody rejects the t: the difference is only the missing offset
+    naive_and_local = {"fromisoformat": Reading("none", T), "Date": Reading("local", T)}
+    assert compare("2026-03-08t10:00:00", naive_and_local).notes == ["no_offset"]
+    # all read the z as UTC: only the digits differ
+    precision = {"dateutil": Reading("fixed", T_US), "luxon": Reading("fixed", T_MS)}
+    assert compare("2026-03-08t10:00:00.123456z", precision).notes == ["sub_millisecond"]
