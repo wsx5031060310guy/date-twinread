@@ -16,6 +16,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - New note `basic_format` for ISO 8601 basic format date-times such as `20260401T120000Z`, which `Date` and `dayjs` reject while the others read them.
 - New note `rounded_up` when a parser rounds the fraction up: `date-fns` reads `2026-04-01T23:59:59.9999999Z` as the next midnight, while the others stay on April 1.
 - New note `weekday_mismatch` for RFC 2822 dates with the wrong weekday (`Mon, 01 Apr 2026 12:00:00 GMT`, a Wednesday): every parser that accepts them ignores the weekday.
+- New note `year_zero` when the Python parsers reject year 0 and others read it: `0000-01-01T00:00:00Z` is 1 BC in JavaScript.
+- New note `expanded_year` for years with more than four digits (`+010000-01-01T00:00:00Z`, `10000-01-01`), which the Python parsers reject.
+- New note `lowercase_tz` for a lowercase `t` or `z`: `fromisoformat` and `date-fns` reject `2026-03-08T10:00:00z`, and `pandas` drops the `z` and returns a time with no time zone.
 
 ### Fixed
 
@@ -23,6 +26,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Show the "more than 3 fractional digits" note for times without colons (`20260308T100000.123456Z`).
 - Show the "24:00 is the end of the day" note in every layout parsers read as the next midnight (`2026-03-08T24`, `20260308T240000Z`, `2026-03-08t24:00:00Z`, `24:00 2026-03-08`), not only after `T24:` or ` 24:`.
 - Show the "this date does not exist" note for `-` and `.` dates with a two-digit year (`99-02-30`, which `Date` and `dayjs` roll over to March 2, 1999).
+- Show the date-only, "no UTC offset" and "this date does not exist" notes for dates with an expanded year too (`+010000-02-30`, which `Date` and `dayjs` roll over to March 1).
+- Show the `early_year` note when second 60 or 24:00 also moves the date into the next year (`0099-12-31T23:59:60`, which `dayjs` reads as 2000-01-01).
+- Show the second 60 note for a date and time of 14 digits (`20161231235960`, which `dayjs` reads as the next midnight).
 
 ## [0.2.2] - 2026-12-23
 

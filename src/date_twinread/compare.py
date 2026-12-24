@@ -69,6 +69,12 @@ NOTE_TEXT = {
     "two_digit_year": "two-digit year: parsers can disagree on the century (1969 or 2069) "
                       "and on which number is the year",
     "early_year": "year 0 to 99 written with four digits: some parsers add 1900 or 2000 to it",
+    "year_zero": "year 0 is 1 BC in ISO 8601, but Python's datetime starts at year 1: "
+                 "the Python parsers here reject it",
+    "expanded_year": "a year with more than four digits: the Python parsers here reject it, and ISO 8601 and "
+                     "JavaScript write it with a sign and six digits (+010000-01-01T00:00:00Z)",
+    "lowercase_tz": "lowercase t or z: some parsers only accept upper case and reject the string, and pandas drops "
+                    "a lowercase z instead of reading it as UTC",
     "unix_timestamp": "10 or 13 digits look like a Unix timestamp, but no parser here reads a string as one: "
                       "convert it to a number first",
     "basic_format": "ISO 8601 basic format, written without - and : separators: some parsers only read the extended "
@@ -148,10 +154,12 @@ def _label(index: int) -> str:
     return letters
 
 
-_WEEK = r"\d{4}(?:-W\d{2}(?:-\d)?|W\d{2}\d?)"
+# four digits, or the ISO 8601 expanded form for years outside 0-9999: +010000
+_YEAR = r"(?:[+-]\d{6}|\d{4})"
+_WEEK = rf"{_YEAR}(?:-W\d{{2}}(?:-\d)?|W\d{{2}}\d?)"
 # an ISO 8601 calendar or week date: 2026-03-08, 20260308, 2026-W10-7, 2026W107, 2026-W10
-_ISO_DATE = rf"(?:\d{{4}}(?:-\d{{2}}-\d{{2}}|\d{{4}})|{_WEEK})"
-_DATE_ONLY = re.compile(rf"\d{{4}}-\d{{2}}-\d{{2}}|{_WEEK}", re.ASCII)
+_ISO_DATE = rf"(?:{_YEAR}(?:-\d{{2}}-\d{{2}}|\d{{4}})|{_WEEK})"
+_DATE_ONLY = re.compile(rf"{_YEAR}-\d{{2}}-\d{{2}}|{_WEEK}", re.ASCII)
 # a clock time, but not the "05:00" of an offset
 _TIME = re.compile(r"(?<![+-])(?<![+-]\d)\d{1,2}:\d{2}", re.ASCII)
 # ISO 8601 times without a colon: 20260308T000000, 2026-03-08T00
@@ -163,9 +171,10 @@ _OFFSET_AFTER_TIME = re.compile(
     r"\d{1,2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?\s*(?:[AP]M\s*)?"
     r"(?:(?:Z|UTC|GMT)\b|(?:(?:UTC|GMT)\s*)?[+-]\d{1,2}(?::?\d{2}(?::?\d{2})?)?(?![\d/-]))",
     re.ASCII | re.IGNORECASE)
-_YMD = re.compile(r"(\d{4})([-/.])(\d{1,2})\2(\d{1,2})", re.ASCII)
-_YMD_COMPACT = re.compile(r"(\d{4})(\d{2})(\d{2})(?!\d)", re.ASCII)
-_YWD = re.compile(r"(\d{4})(?:-W(\d{2})(?:-(\d))?|W(\d{2})(\d)?)(?!\d)", re.ASCII)
+_YMD = re.compile(r"([+-]?\d{5,6}|\d{4})([-/.])(\d{1,2})\2(\d{1,2})", re.ASCII)
+# with an expanded year only before a time: -2208988800 is a timestamp
+_YMD_COMPACT = re.compile(r"(\d{4}|[+-]\d{6}(?=\d{4}[Tt ]))(\d{2})(\d{2})(?!\d)", re.ASCII)
+_YWD = re.compile(r"([+-]\d{6}|\d{4})(?:-W(\d{2})(?:-(\d))?|W(\d{2})(\d)?)(?!\d)", re.ASCII)
 _SLASH_YEAR_LAST = re.compile(r"(\d{1,2})/(\d{1,2})/(\d{4})(?!\d)", re.ASCII)
 _SUB_MS = re.compile(rf"(?::\d{{2}}|{_ISO_DATE}[Tt ]\d{{6}})[.,]\d{{4,}}", re.ASCII)
 _SLASH = re.compile(r"\d{1,2}/\d{1,2}/\d{2,4}", re.ASCII)
@@ -174,16 +183,27 @@ _TWO_DIGIT_YEAR = re.compile(r"(\d{1,2})([-.])(\d{1,2})\2(\d{1,2})(?!\d)", re.AS
 # T24:00, or without a colon after an ISO 8601 date (T24, T2400, T240000), or before the date (24:00 2026-03-08)
 _HOUR_24 = re.compile(
     r"[Tt ]24:|\A24:|" + _ISO_DATE + r"[Tt ]24(?:00(?:00)?)?(?!\d)", re.ASCII)
-# second 60 of a clock time, but not of an offset
+# second 60 of a clock time, but not of an offset; or of a date and time in 14 digits: 20161231235960
 _LEAP_SECOND = re.compile(
-    r"(?:(?<![+-])(?<![+-]\d)\d{1,2}:\d{2}:|" + _ISO_DATE + r"[Tt ]\d{4})60(?!\d)", re.ASCII)
+    r"(?:(?<![+-])(?<![+-]\d)\d{1,2}:\d{2}:|" + _ISO_DATE + r"[Tt ]\d{4})60(?!\d)"
+    r"|\A\d{4}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])(?:[01]\d|2[0-3])[0-5]\d60\Z", re.ASCII)
 # negative: before 1970. Parsers take the shorter ones for a year or a month, and nearly always reject the longer ones
 _UNIX_TIMESTAMP = re.compile(r"\d{10}|\d{13}|-[1-9]\d{0,8}", re.ASCII)
 _EARLY_YEAR = re.compile(r"(00\d{2})(?:[-/.]\d|\d{4}(?!\d))", re.ASCII)
+_YEAR_ZERO = re.compile(r"(?:0000|[+-]000000)(?:[-/.]\d|-?W\d{2}|\d{4}(?!\d))", re.ASCII)
+# a year with more than four digits: +010000-01-01, +010000W011, +0100000101T00, and 10000-01-01, which is not ISO 8601
+_EXPANDED_YEAR = re.compile(
+    r"[+-]?\d{5,6}-\d{1,2}-\d{1,2}(?!\d)|[+-]\d{6}(?:-\d{2}(?!\d)|-?W\d{2}|\d{4}[Tt ])", re.ASCII)
+_LOWERCASE_T = re.compile(_ISO_DATE + r"t\d{2}", re.ASCII)
+# a z that ends a clock time and the string
+_LOWERCASE_Z = re.compile(
+    r"(?:\d{1,2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?"
+    rf"|{_ISO_DATE}[Tt ]\d{{2}}(?:\d{{2}}(?:\d{{2}}(?:[.,]\d+)?)?)?)\s?z\Z",
+    re.ASCII)
 # a date and a possible time, both in ISO 8601 basic format: 20260308T100000Z, 2026W107T1000
 _BASIC_FORMAT = re.compile(
-    r"\d{4}(?:\d{4}|W\d{2}\d?)[T ](?:[01]\d|2[0-3])(?:[0-5]\d(?:[0-5]\d(?:[.,]\d+)?)?)?"
-    r"(?:Z|[+-](?:[01]\d|2[0-3])(?::?[0-5]\d)?)?", re.ASCII)
+    r"\d{4}(?:\d{4}|W\d{2}\d?)[Tt ](?:[01]\d|2[0-3])(?:[0-5]\d(?:[0-5]\d(?:[.,]\d+)?)?)?"
+    r"(?:[Zz]|[+-](?:[01]\d|2[0-3])(?::?[0-5]\d)?)?", re.ASCII)
 _WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 _MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
 # an RFC 2822 date with its weekday: Sun, 08 Mar 2026
@@ -311,7 +331,27 @@ def _century_apart(readings) -> bool:
 def _early_year_moved(s: str, readings) -> bool:
     """True if s starts with a year from 0000 to 0099 and a parser reads it as 19xx or 20xx."""
     m = _EARLY_YEAR.match(s)
-    return bool(m) and any(r.value is not None and r.value.year - int(m[1]) in (1900, 2000) for r in readings)
+    if not m:
+        return False
+    values = [r.value for r in readings if r.value is not None and r.value.year >= 1900]
+    # second 60 or 24:00 on December 31 rolls over into January 1: look at the day before too
+    years = {day.year for value in values for day in (value, value - timedelta(days=1))}
+    return bool(years & {int(m[1]) + 1900, int(m[1]) + 2000})
+
+
+def _only_python_rejects(readings: dict[str, Reading]) -> bool:
+    """True if every Python parser that ran rejects the string and another parser accepts it."""
+    python = [r.rejected for name, r in readings.items() if name in PYTHON_LIBRARIES]
+    return bool(python) and all(python) and not all(r.rejected for r in readings.values())
+
+
+def _lowercase_tz_matters(s: str, readings) -> bool:
+    """True if s has a lowercase t or z and a parser rejects it for that, or drops the z."""
+    z = _LOWERCASE_Z.search(s)
+    if not z and not _LOWERCASE_T.match(s):
+        return False
+    return len({r.rejected for r in readings}) == 2 or (
+        bool(z) and len({r.zone for r in readings if not r.rejected}) > 1)
 
 
 def _rounded_up(s: str, readings) -> bool:
@@ -334,11 +374,19 @@ def compare(s: str, readings: dict[str, Reading]) -> InputResult:
     notes = notes_for(s) if status == "differ" else []
     if "two_digit_year" not in notes and _century_apart(readings.values()):
         notes.append("two_digit_year")
+    if _only_python_rejects(readings):
+        if _YEAR_ZERO.match(s):
+            notes.append("year_zero")
+        elif _EXPANDED_YEAR.match(s):
+            notes.append("expanded_year")
     if status == "differ" and _early_year_moved(s, readings.values()):
         notes.append("early_year")
     if _rounded_up(s, readings.values()):
         notes.append("rounded_up")
-    # any other note but no_offset already names a more specific problem
-    if set(notes) <= {"no_offset"} and _basic_format_rejected(s, readings.values()):
+    # second 60 and a date that does not exist are rejected in upper case too
+    if not {"leap_second", "nonexistent_date"} & set(notes) and _lowercase_tz_matters(s, readings.values()):
+        notes.append("lowercase_tz")
+    # any note but these already names a more specific problem
+    if set(notes) <= {"no_offset", "year_zero", "lowercase_tz"} and _basic_format_rejected(s, readings.values()):
         notes.append("basic_format")
     return InputResult(input=s, status=status, groups=groups, notes=notes)

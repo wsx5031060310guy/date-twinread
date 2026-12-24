@@ -566,3 +566,46 @@ def test_basic_format_rounded_fraction_and_weekday_readings(capsys, value, expec
                 for group in item["groups"] for name in group["libraries"]}
     assert code == 1 and err == "" and readings == expected
     assert [note["code"] for note in item["notes"]] == codes
+
+
+PYTHON = ["fromisoformat", "dateutil", "pandas"]
+
+
+@pytest.mark.parametrize(
+    "value,expected,codes",
+    [
+        # second 60 moves dayjs, which already moved the year by 1900, into the next year
+        ("0099-12-31T23:59:60", {"dayjs": ("local", "2000-01-01T00:00:00")},
+         ["no_offset", "leap_second", "early_year"]),
+        ("20161231235960", {"dayjs": ("local", "2017-01-01T00:00:00")}, ["leap_second"]),
+        ("0000-01-01T00:00:00Z", dict.fromkeys(["Date", "dayjs", "luxon", "date-fns"], ("fixed", None)),
+         ["year_zero"]),
+        ("+010000-01-01T00:00:00Z", dict.fromkeys(["Date", "dayjs", "luxon", "date-fns"], ("fixed", None)),
+         ["expanded_year"]),
+        # year 10000 is a leap year: rolls over to March 1
+        ("+010000-02-30", dict.fromkeys(["Date", "dayjs"], ("fixed", None)),
+         ["date_only", "nonexistent_date", "expanded_year"]),
+        ("+002026-03-08T10:00:00",
+         dict.fromkeys(["Date", "dayjs", "luxon", "date-fns"], ("local", "2026-03-08T10:00:00")),
+         ["no_offset", "expanded_year"]),
+        # pandas drops the lowercase z
+        ("2026-03-08t10:00:00z",
+         {**dict.fromkeys(["dateutil", "Date", "dayjs", "luxon"], ("fixed", "2026-03-08T10:00:00+00:00")),
+          "pandas": ("none", "2026-03-08T10:00:00")}, ["lowercase_tz"]),
+        ("2026-03-08t10:00:00Z",
+         dict.fromkeys([*PYTHON, "Date", "dayjs", "luxon"], ("fixed", "2026-03-08T10:00:00+00:00")),
+         ["lowercase_tz"]),
+    ],
+)
+def test_leap_second_extreme_year_and_lowercase_readings(capsys, value, expected, codes):
+    code, doc, err = report(capsys, value)
+    missing = [lib for lib in doc["libraries"] if lib["status"] != "ok"]
+    if missing:
+        skip_or_fail(", ".join(f"{lib['name']}: {lib['reason']}" for lib in missing))
+    item = doc["inputs"][0]
+    accepted = {
+        name: (group["reading"]["zone"], group["reading"]["value"])
+        for group in item["groups"] if group["reading"] for name in group["libraries"]
+    }
+    assert code == 1 and err == "" and accepted == expected
+    assert [note["code"] for note in item["notes"]] == codes
