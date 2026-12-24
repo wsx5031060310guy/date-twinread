@@ -10,10 +10,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - New note `unix_timestamp` for strings of 10 or 13 digits: no parser reads them as a timestamp (`dayjs` reads `1772964000` as a date in 1780). The note shows the moment the digits stand for.
 - New note `two_digit_year` when parsers pick different centuries (`Mar 8 69`: 2069 in `dateutil`, 1969 in `Date`) and for `-` or `.` dates such as `26-03-08`.
+- New note `leap_second` for second 60: `dayjs` reads `2016-12-31T23:59:60` as the next midnight and `Date` reads `Sat, 31 Dec 2016 23:59:60 GMT` as 23:59:00, while the others reject them.
 
 ### Fixed
 
 - Show the "more than 3 fractional digits" note for times without colons (`20260308T100000.123456Z`).
+- Show the "24:00 is the end of the day" note in every layout parsers read as the next midnight (`2026-03-08T24`, `20260308T240000Z`, `2026-03-08t24:00:00Z`, `24:00 2026-03-08`), not only after `T24:` or ` 24:`.
+- Show the "this date does not exist" note for `-` and `.` dates with a two-digit year (`99-02-30`, which `Date` and `dayjs` roll over to March 2, 1999).
 
 ## [0.2.2] - 2026-12-23
 

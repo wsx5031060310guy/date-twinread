@@ -119,7 +119,7 @@ Each parser's result for each string is one of:
 
 An accepted fixed moment whose UTC year falls outside Python `datetime`'s 1–9999 range remains accepted. Text output says it cannot be displayed; JSON keeps `reading.zone` as `fixed`, sets `reading.value` to `null`, and adds `reading.display_error`. Such moments still compare by their exact UTC time.
 
-Parsers with the same reading are grouped. The biggest group is `A`; every other group says how it differs from `A`: `rejects it`, `accepts it where A rejects`, `same time, but only to the millisecond`, `same clock time, different time zone`, or `reads a different date or time`. When the parsers disagree, notes point out what in the string is risky (date only, no UTC offset, a date that does not exist, `24:00`, more than 3 fractional digits, slash dates, two-digit years, Unix timestamps passed as strings).
+Parsers with the same reading are grouped. The biggest group is `A`; every other group says how it differs from `A`: `rejects it`, `accepts it where A rejects`, `same time, but only to the millisecond`, `same clock time, different time zone`, or `reads a different date or time`. When the parsers disagree, notes point out what in the string is risky (date only, no UTC offset, a date that does not exist, `24:00`, second 60, more than 3 fractional digits, slash dates, two-digit years, Unix timestamps passed as strings).
 
 The header lists the version of every parser that ran, because a new release can change how a string is read.
 

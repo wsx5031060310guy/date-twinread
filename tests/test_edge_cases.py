@@ -453,3 +453,35 @@ def test_timestamp_note_shows_the_moment_in_text_and_json(capsys):
     run(args)
     out, _ = capsys.readouterr()
     assert all(f"  note: {text}\n" in out for text in texts)
+
+
+@pytest.mark.parametrize(
+    "value,expected,codes",
+    [
+        # the end of the day is the next midnight, here in the next year
+        ("2026-12-31T24:00:00", {"dateutil": None, "dayjs": ("local", "2027-01-01T00:00:00"),
+                                 "luxon": ("local", "2027-01-01T00:00:00")}, ["no_offset", "hour_24"]),
+        ("20261231T240000", {"dateutil": None, "dayjs": ("local", "2027-01-01T00:00:00"),
+                             "luxon": ("local", "2027-01-01T00:00:00")}, ["no_offset", "hour_24"]),
+        ("20261231T240000Z", {"dateutil": None, "dayjs": None, "luxon": ("fixed", "2027-01-01T00:00:00+00:00")},
+         ["hour_24"]),
+        ("2016-12-31T23:59:60", {"dateutil": None, "dayjs": ("local", "2017-01-01T00:00:00"), "luxon": None},
+         ["no_offset", "leap_second"]),
+        ("99-12-31", {"dateutil": ("none", "1999-12-31T00:00:00"), "dayjs": ("local", "1999-12-31T00:00:00"),
+                      "luxon": None}, ["two_digit_year"]),
+        ("99-02-30", {"dateutil": None, "dayjs": ("local", "1999-03-02T00:00:00"), "luxon": None},
+         ["nonexistent_date", "two_digit_year"]),
+    ],
+)
+def test_midnight_leap_second_and_two_digit_year_readings(capsys, value, expected, codes):
+    code, doc, err = report(capsys, "--libs", "dateutil,dayjs,luxon", value)
+    missing = [lib for lib in doc["libraries"] if lib["status"] != "ok"]
+    if missing:
+        skip_or_fail(", ".join(f"{lib['name']}: {lib['reason']}" for lib in missing))
+    item = doc["inputs"][0]
+    readings = {
+        name: group["reading"] and (group["reading"]["zone"], group["reading"]["value"])
+        for group in item["groups"] for name in group["libraries"]
+    }
+    assert code == 1 and err == "" and readings == expected
+    assert [note["code"] for note in item["notes"]] == codes
