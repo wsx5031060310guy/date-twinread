@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 LIBRARIES = ["fromisoformat", "dateutil", "pandas", "Date", "dayjs", "luxon", "date-fns"]
 PYTHON_LIBRARIES = LIBRARIES[:3]
@@ -56,9 +56,13 @@ NOTE_TEXT = {
     "no_offset": "no UTC offset: each parser picks UTC, the machine's time zone, or none",
     "nonexistent_date": "this date does not exist: some parsers roll it over into another date instead of rejecting it",
     "hour_24": "24:00 is the end of the day in ISO 8601: some parsers read it as the next midnight, others reject it",
+    "weekday_mismatch": "the weekday does not match the date: parsers that accept the string ignore the weekday "
+                        "instead of rejecting it",
     "leap_second": "second 60 is a leap second: most parsers reject it, others roll it over into the next minute "
                    "or drop it",
     "sub_millisecond": "more than 3 fractional digits: JavaScript keeps milliseconds only",
+    "rounded_up": "a parser rounds the fraction up instead of dropping the extra digits: the reading can move to "
+                  "the next second, or even the next day",
     "slash_date": "slash dates are ambiguous: month/day in the US, day/month in most other places",
     "day_first_date": "the first number is over 12, so only day/month works: some parsers read it that way, "
                       "others expect month/day and reject it",
@@ -67,6 +71,8 @@ NOTE_TEXT = {
     "early_year": "year 0 to 99 written with four digits: some parsers add 1900 or 2000 to it",
     "unix_timestamp": "10 or 13 digits look like a Unix timestamp, but no parser here reads a string as one: "
                       "convert it to a number first",
+    "basic_format": "ISO 8601 basic format, written without - and : separators: some parsers only read the extended "
+                    "format (2026-03-08T10:00:00Z) and reject this one",
 }
 NEGATIVE_TIMESTAMP_TEXT = ("a minus sign and digits can be a Unix timestamp before 1970, but no parser here reads "
                            "a string as one: convert it to a number first")
@@ -93,8 +99,11 @@ class InputResult:
     notes: list[str]  # note codes
 
 
-def _to_millisecond(value: datetime) -> datetime:
-    return value.replace(microsecond=value.microsecond // 1000 * 1000)
+def _milliseconds(reading: Reading) -> int:
+    """An accepted reading's clock value in whole milliseconds since 1970, extra digits dropped."""
+    if reading.utc_us is not None:
+        return reading.utc_us // 1000
+    return (reading.value - datetime(1970, 1, 1)) // timedelta(milliseconds=1)
 
 
 def difference_kind(a: Reading, x: Reading) -> str:
@@ -102,16 +111,7 @@ def difference_kind(a: Reading, x: Reading) -> str:
         return "rejects"
     if a.rejected:
         return "accepts"
-    if a.value is None or x.value is None:
-        def millis(reading):
-            if reading.utc_us is not None:
-                return reading.utc_us // 1000
-            value = _to_millisecond(reading.value)
-            return ((value.toordinal() - datetime(1970, 1, 1).toordinal()) * 86400
-                    + value.hour * 3600 + value.minute * 60 + value.second) * 1000 + value.microsecond // 1000
-        same_ms = millis(a) == millis(x)
-    else:
-        same_ms = _to_millisecond(a.value) == _to_millisecond(x.value)
+    same_ms = _milliseconds(a) == _milliseconds(x)
     if a.zone == x.zone and same_ms:
         return "precision"
     if a.zone != x.zone and same_ms:
@@ -180,6 +180,16 @@ _LEAP_SECOND = re.compile(
 # negative: before 1970. Parsers take the shorter ones for a year or a month, and nearly always reject the longer ones
 _UNIX_TIMESTAMP = re.compile(r"\d{10}|\d{13}|-[1-9]\d{0,8}", re.ASCII)
 _EARLY_YEAR = re.compile(r"(00\d{2})(?:[-/.]\d|\d{4}(?!\d))", re.ASCII)
+# a date and a possible time, both in ISO 8601 basic format: 20260308T100000Z, 2026W107T1000
+_BASIC_FORMAT = re.compile(
+    r"\d{4}(?:\d{4}|W\d{2}\d?)[T ](?:[01]\d|2[0-3])(?:[0-5]\d(?:[0-5]\d(?:[.,]\d+)?)?)?"
+    r"(?:Z|[+-](?:[01]\d|2[0-3])(?::?[0-5]\d)?)?", re.ASCII)
+_WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+_MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+# an RFC 2822 date with its weekday: Sun, 08 Mar 2026
+_RFC_2822_DATE = re.compile(
+    rf"\s*({'|'.join(_WEEKDAYS)}),\s*(\d{{1,2}})\s+({'|'.join(_MONTHS)})\s+(\d{{4}}|\d{{2}})(?!\d)",
+    re.ASCII | re.IGNORECASE)
 
 
 def _days_in_month(year: int, month: int) -> int:
@@ -221,6 +231,19 @@ def _is_nonexistent_date(s: str) -> bool:
     return False
 
 
+def _is_weekday_mismatch(s: str) -> bool:
+    """True if s starts with an RFC 2822 date that exists but falls on another weekday."""
+    m = _RFC_2822_DATE.match(s)
+    if not m:
+        return False
+    weekday, month = _WEEKDAYS.index(m[1].lower()), _MONTHS.index(m[3].lower()) + 1
+    day, year = int(m[2]), int(m[4])
+    # a two-digit year is wrong only if the weekday is wrong in both centuries
+    years = (year,) if len(m[4]) == 4 else (1900 + year, 2000 + year)
+    weekdays = [date(y, month, day).weekday() for y in years if y >= 1 and _date_exists(y, month, day)]
+    return bool(weekdays) and weekday not in weekdays
+
+
 def _has_time_without_offset(s: str) -> bool:
     if _ISO_TIME_NO_COLON.fullmatch(s):
         return True
@@ -248,6 +271,8 @@ def notes_for(s: str) -> list[str]:
         notes.append("no_offset")
     if _is_nonexistent_date(s):
         notes.append("nonexistent_date")
+    if _is_weekday_mismatch(s):
+        notes.append("weekday_mismatch")
     if _HOUR_24.search(s):
         notes.append("hour_24")
     if _LEAP_SECOND.search(s):
@@ -289,6 +314,19 @@ def _early_year_moved(s: str, readings) -> bool:
     return bool(m) and any(r.value is not None and r.value.year - int(m[1]) in (1900, 2000) for r in readings)
 
 
+def _rounded_up(s: str, readings) -> bool:
+    """True if s has more than 3 fractional digits and one reading is the millisecond after another."""
+    if not _SUB_MS.search(s):
+        return False
+    moments = {_milliseconds(r) for r in readings if not r.rejected}
+    return any(ms + 1 in moments for ms in moments)
+
+
+def _basic_format_rejected(s: str, readings) -> bool:
+    """True if s is in ISO 8601 basic format and some, but not all, parsers reject it."""
+    return bool(_BASIC_FORMAT.fullmatch(s)) and len({r.rejected for r in readings}) == 2
+
+
 def compare(s: str, readings: dict[str, Reading]) -> InputResult:
     """Compare the readings of the available parsers for one string."""
     groups = group_readings(readings)
@@ -298,4 +336,9 @@ def compare(s: str, readings: dict[str, Reading]) -> InputResult:
         notes.append("two_digit_year")
     if status == "differ" and _early_year_moved(s, readings.values()):
         notes.append("early_year")
+    if _rounded_up(s, readings.values()):
+        notes.append("rounded_up")
+    # any other note but no_offset already names a more specific problem
+    if set(notes) <= {"no_offset"} and _basic_format_rejected(s, readings.values()):
+        notes.append("basic_format")
     return InputResult(input=s, status=status, groups=groups, notes=notes)

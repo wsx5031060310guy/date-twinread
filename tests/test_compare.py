@@ -508,3 +508,94 @@ def test_early_year_note_when_a_parser_moves_the_year_to_the_1900s(s, js, codes)
 def test_early_year_note_when_year_0_is_outside_the_python_range():
     readings = {"Date": Reading("fixed", utc_us=-62167219200000000), "dayjs": Reading("local", datetime(1900, 1, 1))}
     assert compare("0000-01-01", readings).notes == ["date_only", "early_year"]
+
+
+@pytest.mark.parametrize(
+    "s, codes",
+    [
+        ("20260401T120000Z", ["basic_format"]),
+        ("20260401T1200Z", ["basic_format"]),
+        ("20260401T12Z", ["basic_format"]),
+        ("20260401T120000.123+0800", ["basic_format"]),
+        ("20260401T120000-05:00", ["basic_format"]),
+        ("20260401 120000Z", ["basic_format"]),
+        ("2026W143T120000Z", ["basic_format"]),
+        ("20260401T120000", ["no_offset", "basic_format"]),
+        # another note already names the problem
+        ("20260431T120000Z", ["nonexistent_date"]),
+        ("20260401T240000Z", ["hour_24"]),
+        # extended or mixed layouts, times that do not exist, other digits
+        ("2026-04-01T12:00:00Z", []),
+        ("2026-04-01T120000Z", []),
+        ("20260401T12:00:00Z", []),
+        ("20260401T250000Z", []),
+        ("20260401T126000Z", []),
+        ("20260401T243000Z", []),
+        ("20260401T120000Z\n", []),
+        ("２０２６０４０１T120000Z", []),
+        ("20260401", []),
+        ("", []),
+    ],
+)
+def test_basic_format_note(s, codes):
+    assert compare(s, {"fromisoformat": Reading("fixed", T), "Date": NO}).notes == codes
+
+
+def test_basic_format_note_only_when_a_parser_rejects_the_string():
+    readings = {"fromisoformat": Reading("fixed", T), "Date": Reading("fixed", datetime(2026, 3, 9))}
+    assert compare("20260401T120000Z", readings).notes == []
+
+
+@pytest.mark.parametrize(
+    "s, python, js, codes",
+    [
+        # the next second, which here is also the next day
+        ("2026-04-01T23:59:59.9999999Z", Reading("fixed", datetime(2026, 4, 1, 23, 59, 59, 999999)),
+         Reading("fixed", datetime(2026, 4, 2)), ["sub_millisecond", "rounded_up"]),
+        ("2026-04-01T23:59:59.9999999", Reading("none", datetime(2026, 4, 1, 23, 59, 59, 999999)),
+         Reading("local", datetime(2026, 4, 2)), ["no_offset", "sub_millisecond", "rounded_up"]),
+        # the next millisecond, before 1970
+        ("1969-12-31T12:00:00.1239Z", Reading("fixed", datetime(1969, 12, 31, 12, 0, 0, 123900)),
+         Reading("fixed", datetime(1969, 12, 31, 12, 0, 0, 124000)), ["sub_millisecond", "rounded_up"]),
+        # the year 10000 is outside the datetime range
+        ("9999-12-31T23:59:59.9999999Z", Reading("fixed", datetime(9999, 12, 31, 23, 59, 59, 999999)),
+         Reading("fixed", utc_us=253402300800000000), ["sub_millisecond", "rounded_up"]),
+        # truncated, not rounded
+        ("2026-04-01T23:59:59.999999Z", Reading("fixed", datetime(2026, 4, 1, 23, 59, 59, 999999)),
+         Reading("fixed", datetime(2026, 4, 1, 23, 59, 59, 999000)), ["sub_millisecond"]),
+        ("2026-04-01T23:59:59.9999999Z", Reading("fixed", datetime(2026, 4, 1, 23, 59, 59, 999999)), NO,
+         ["sub_millisecond"]),
+    ],
+)
+def test_rounded_up_note(s, python, js, codes):
+    assert compare(s, {"fromisoformat": python, "date-fns": js}).notes == codes
+
+
+@pytest.mark.parametrize(
+    "s, codes",
+    [
+        # 2026-04-01 is a Wednesday
+        ("Mon, 01 Apr 2026 12:00:00 GMT", ["weekday_mismatch"]),
+        ("Mon, 1 Apr 2026 12:00:00 +0800", ["weekday_mismatch"]),
+        ("mon, 01 apr 2026 12:00:00 gmt", ["weekday_mismatch"]),
+        ("Mon, 01 Apr 2026", ["weekday_mismatch"]),
+        ("Mon, 01 Apr 2026 12:00:00", ["no_offset", "weekday_mismatch"]),
+        ("Mon, 01 Apr 26 12:00:00 GMT", ["weekday_mismatch"]),
+        ("Wed, 01 Apr 2026 12:00:00 GMT", []),
+        ("Thu, 29 Feb 2024 00:00:00 GMT", []),
+        ("Fri, 29 Feb 2024 00:00:00 GMT", ["weekday_mismatch"]),
+        # Tuesday in 1969, Monday in 2069: right in one of the centuries
+        ("Tue, 01 Apr 69 12:00:00 GMT", []),
+        ("Mon, 01 Apr 69 12:00:00 GMT", []),
+        ("Fri, 01 Apr 69 12:00:00 GMT", ["weekday_mismatch"]),
+        # no weekday for a date that does not exist, and no year 0 in the calendar
+        ("Mon, 31 Apr 2026 12:00:00 GMT", []),
+        ("Mon, 00 Apr 2026 12:00:00 GMT", []),
+        ("Mon, 01 Apr 0000 12:00:00 GMT", []),
+        ("Mon, 01 Foo 2026 12:00:00 GMT", []),
+        ("Mon, 01 Apr 20261", []),
+        ("01 Apr 2026 12:00:00 GMT", []),
+    ],
+)
+def test_weekday_mismatch_note(s, codes):
+    assert notes_for(s) == codes
