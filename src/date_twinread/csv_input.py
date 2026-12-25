@@ -6,6 +6,7 @@ import csv
 import io
 import re
 from dataclasses import dataclass, field
+from datetime import date, datetime
 
 from .compare import InputResult
 
@@ -194,3 +195,142 @@ def group_by_spelling(column: Column, results: dict[str, InputResult]) -> list[S
     for spelling in spellings.values():
         spelling.outcomes.sort(key=lambda o: (o.result.status != "differ", -o.rows))
     return sorted(spellings.values(), key=lambda s: (not s.differ_rows, -s.rows))
+
+
+# --- day/month order of the whole column -------------------------------------
+
+
+@dataclass
+class OrderCount:
+    """How many rows are of one class, and the first of them."""
+
+    rows: int = 0
+    example: str | None = None
+    line: int | None = None
+
+
+@dataclass
+class DateFormat:
+    """One way the column's dates are written, for datetime.strptime."""
+
+    format: str
+    whole_value: bool  # False if it covers the date but not the text after it
+    rows: int = 0
+
+
+ORDER_CLASSES = ("day_first", "month_first", "either", "same_date", "invalid")
+
+
+@dataclass
+class ColumnOrder:
+    """Day/month evidence from every numeric date with the year last, whatever its spelling."""
+
+    counts: dict[str, OrderCount] = field(default_factory=lambda: {name: OrderCount() for name in ORDER_CLASSES})
+    other_rows: int = 0  # not blank and not written this way
+    formats: list[DateFormat] = field(default_factory=list)  # only when the evidence points one way
+
+    @property
+    def counted_rows(self) -> int:
+        return sum(c.rows for c in self.counts.values())
+
+    @property
+    def status(self) -> str:
+        day, month = self.counts["day_first"].rows, self.counts["month_first"].rows
+        if day and month:
+            return "mixed"
+        if day or month:
+            return "day_first" if day else "month_first"
+        return "undecided" if self.counts["either"].rows else "no_effect"
+
+    @property
+    def format(self) -> str | None:
+        """The one format that reads every counted row that is a date, if there is one."""
+        return self.formats[0].format if len(self.formats) == 1 and self.formats[0].whole_value else None
+
+
+# \s also covers the narrow no-break space JavaScript puts before AM and PM
+_ORDER_DATE = re.compile(
+    r"(\s*)([0-9]{1,2})([-/.])([0-9]{1,2})\3([0-9]{4}|[0-9]{2})"
+    r"(\s*|(?:,?\s+|,|T)[0-9]{1,2}(?:[:.h]?[0-9]{2}|\s*[AP]\.?M).*)", re.IGNORECASE | re.DOTALL)
+_TIME = re.compile(
+    r"([^0-9]+)[0-9]{1,2}(?:([:.])[0-9]{2}(?:(\2)[0-9]{2}([.,][0-9]{1,6})?)?)?(\s*)([AP]M)?"
+    r"(?:(\s*)(Z|[+-][0-9]{2}:?[0-9]{2}))?(\s*)", re.IGNORECASE)
+
+
+def _real_date(year: int, month: int, day: int) -> bool:
+    try:
+        date(year, month, day)
+    except ValueError:
+        return False
+    return True
+
+
+def _order_class(first: int, second: int, year: str) -> str:
+    # two digits as in strptime's %y: 69 to 99 are in the 1900s
+    number = int(year) if len(year) == 4 else int(year) + (1900 if int(year) >= 69 else 2000)
+    day_first, month_first = _real_date(number, second, first), _real_date(number, first, second)
+    if day_first and month_first:
+        return "same_date" if first == second else "either"
+    return "day_first" if day_first else "month_first" if month_first else "invalid"
+
+
+def _time_format(text: str) -> str | None:
+    """The strptime format of what follows a date, or None if it is not a plain time."""
+    if not text.strip():
+        return text and " "
+    m = _TIME.fullmatch(text)
+    if m is None:
+        return None
+    before, minute_mark, second_mark, fraction, gap, half, zone_gap, zone, after = m.groups()
+    out = re.sub(r"\s+", " ", before) + ("%I" if half else "%H")
+    if minute_mark:
+        out += minute_mark + "%M"
+    if second_mark:
+        out += second_mark + "%S"
+    if fraction:
+        out += fraction[0] + "%f"
+    out += gap and " "
+    if half:
+        out += "%p"
+    if zone:
+        out += (zone_gap and " ") + "%z"
+    return out + (after and " ")
+
+
+def _reads(value: str, format: str) -> bool:
+    try:
+        datetime.strptime(value, format)
+    except ValueError:
+        return False
+    return True
+
+
+def find_column_order(column: Column) -> ColumnOrder | None:
+    """Sum up the day/month evidence of the whole column; None if it has no numeric date with the year last."""
+    order = ColumnOrder()
+    dates = []
+    for value, tally in column.values.items():
+        m = _ORDER_DATE.fullmatch(value)
+        if m is None:
+            order.other_rows += tally.rows
+            continue
+        name = _order_class(int(m[2]), int(m[4]), m[5])
+        count = order.counts[name]
+        if not count.rows:
+            count.example, count.line = value, tally.lines[0]
+        count.rows += tally.rows
+        if name != "invalid":
+            dates.append((value, m, tally.rows))
+    if not order.counted_rows:
+        return None
+    if order.status in ("day_first", "month_first"):
+        numbers = ("%d", "%m") if order.status == "day_first" else ("%m", "%d")
+        formats: dict[tuple[str, bool], DateFormat] = {}
+        for value, m, rows in dates:
+            text = (m[1] and " ") + m[3].join((*numbers, "%Y" if len(m[5]) == 4 else "%y"))
+            time = _time_format(m[6])
+            whole = time is not None and (time == "" or _reads(value, text + time))
+            key = (text + time if whole else text, whole)
+            formats.setdefault(key, DateFormat(*key)).rows += rows
+        order.formats = sorted(formats.values(), key=lambda f: -f.rows)
+    return order

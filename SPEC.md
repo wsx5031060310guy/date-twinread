@@ -35,7 +35,7 @@ Users: teams passing date strings back and forth between Python and JS (API JSON
   - `src/date_twinread/libs.py`: adapters for the seven parsers, availability and version detection, `--install-js`.
   - `src/date_twinread/js_runner.js`: Node-side script (shipped as package data, already configured in `pyproject.toml`).
   - `src/date_twinread/compare.py`: readings, grouping, difference kinds, notes, report data structures.
-  - `src/date_twinread/csv_input.py`: reading a `--csv` column, summing up its values by spelling.
+  - `src/date_twinread/csv_input.py`: reading a `--csv` column, summing up its values by spelling, and finding the day/month order of the whole column.
   - `src/date_twinread/cli.py`: argparse, text and JSON output, exit codes.
   - `src/date_twinread/__init__.py`
 - Pre-existing files (do not modify):
@@ -145,13 +145,19 @@ Each string is compared independently, considering only available parsers (skipp
 - **Limit**: each distinct value is compared once, and only the first 2,000 in order of appearance. The rest are skipped and counted.
 - **Spelling**: the value with each ASCII digit replaced by `9` and each ASCII letter by `A`. Every compared value has its own result; within a spelling, values with the same status, notes, parser groups, kinds and zones form one *outcome*, described by its first value. Spellings with differences come first, then those with more rows; outcomes are ordered the same way.
 - **Hint** `mixed_order`: values of one spelling start with two one- or two-digit numbers and a two- or four-digit year, separated by the same `/`, `-` or `.`; in one value only the first number can be the day (13–31, the other 1–12), and in another only the second. Skipped values count too. The hint does not change the exit code.
+- **Column order**: the day/month evidence of the whole column, across spellings; skipped values count too. It never changes the file, the hints, the groups or the exit code.
+  - *Counted* values have two one- or two-digit numbers and a two- or four-digit year, separated by the same `/`, `-` or `.`, followed by nothing or by a time (after whitespace, a comma or `T`), with optional outer whitespace. Everything else that is not blank is *other*. The third number is always taken as the year; two digits mean 1969–2068, as in `strptime`.
+  - Each counted row is in one class, by whether day/month and month/day are real dates: `day_first` (only day/month), `month_first` (only month/day), `either` (both, and they differ), `same_date` (both, day equals month), `invalid` (neither).
+  - *Status*: `mixed` with both `day_first` and `month_first` rows; `day_first` or `month_first` with only one of them; otherwise `undecided` with `either` rows, or `no_effect` without.
+  - *Formats*, only for `day_first` and `month_first`: the `strptime` formats of all counted rows that are not `invalid`, most rows first. If the text after the date is not a time `strptime` can read, the format covers only the date (`whole_value` is false). A single `format` is given only if one format reads all of these rows completely.
 - **Errors** (exit code 3): options combined wrongly, unreadable file, invalid CSV, bad delimiter, unknown or repeated column name (the message lists the names, or the positions), bad column number, no data rows, only blank values, or a time without a date.
 
-Text output: after the header, `column '<name>': <rows>, <distinct values>, <blank>`; for each spelling `DIFF|SAME  <spelling>  <n> of <m> rows read differently`, then its outcomes with their row counts, lines, an example and its readings; then skipped values and hints. Values that contain unprintable characters or outer whitespace are printed quoted and escaped. Spellings of which no value was compared are summed up in one entry.
+Text output: after the header, `column '<name>': <rows>, <distinct values>, <blank>`; for each spelling `DIFF|SAME  <spelling>  <n> of <m> rows read differently`, then its outcomes with their row counts, lines, an example and its readings; then skipped values and hints. If the column has counted dates, a `day/month order:` section comes between the column line and the first spelling: the status with the format or formats, one line for each class with rows (row count, first example and its line), and the number of other rows. It is left out when the only counted row is a single `either` row among other rows, which says nothing about the column. Values that contain unprintable characters or outer whitespace are printed quoted and escaped. Spellings of which no value was compared are summed up in one entry.
 
 JSON output: `inputs` and `summary` cover the distinct values that were compared. A `csv` object is added at the end:
 
 - `column` (`null` with `--no-header`), `column_number`, `rows`, `distinct_values`, `blank_rows`, `short_rows`, `skipped_values`, `skipped_rows`, `differ_rows`.
+- `column_order`: `null` if no row is counted; otherwise `status`, `counted_rows`, `other_rows`, one object for each class (`rows`, `example`, `line`; the last two `null` without rows), `format` (or `null`) and `formats` (`format`, `whole_value`, `rows`; empty unless the status is `day_first` or `month_first`). The classes add up to `counted_rows`. It is present even when fewer than 2 parsers are available.
 - `groups`, one per spelling: `pattern`, `example`, `rows`, `distinct_values`, `lines`, `differ_rows`, `skipped_values`, `skipped_rows`, `hints` (`code`, `text`) and `outcomes` (`rows`, `lines`, and `example`, which has the form of an `inputs` entry).
 - With fewer than 2 parsers nothing is compared: every value counts as skipped and `differ_rows` is `null`.
 
@@ -230,6 +236,7 @@ With `--tz America/New_York`, the first line becomes `date-twinread 0.1.0  UTC t
 - `tests/test_compare.py`: use synthetic data to test grouping, group ordering, every difference kind, and every note.
 - `tests/test_cli.py`: exit codes 0, 1, 2, 3; verbatim comparison of text output for `2026-03-08` (excluding the `read by:` line), once with and once without `--tz America/New_York`; JSON structure; `--file -` reading from stdin; invalid `--libs` name, invalid time zone, and nonexistent `--file` all return 3; stdout is empty when `--install-js` fails.
 - `tests/test_csv_input.py`: `--csv` reading, grouping, limits and errors; and, against `tests/baseline_outputs.json` (recorded before `--csv` was added), byte-for-byte output of the other modes.
+- `tests/test_column_order.py`: the column order: every class and status, formats checked with `strptime`, file lines, text and JSON agreement, and unchanged exit codes.
 - CI and publish workflows are already in place (see above); all tests must pass in that environment with no skips.
 
 ## Agent skill

@@ -137,6 +137,12 @@ skipped: none
 
 column 'created_at': 6 rows, 5 distinct values, 1 blank
 
+day/month order: WARNING, both orders are used, so no single format reads every row correctly
+  only day first works: 1 row, first 25/08/2026 (line 4)
+  only month first works: 1 row, first 08/25/2026 (line 5)
+  either order works: 2 rows, first 03/08/2026 (line 3); ask the data source which order these use
+  written another way, not counted here: 1 row
+
 DIFF  99/99/9999  4 of 4 rows read differently
   DIFF  2 rows (lines 3, 7), for example 03/08/2026
     A  dateutil
@@ -166,10 +172,63 @@ SAME  9999-99-99A99:99:99A  0 of 1 row read differently
 
 - Each distinct value is compared once, and the results are summed up by spelling: every digit is shown as `9` and every English letter as `A`. Values of one spelling can be read differently, so each way the parsers split gets its own entry, with its row count, an example and its first 5 line numbers.
 - Line numbers are lines of the file, header included. A record that spans several lines is reported on its first one.
-- The hint appears when one spelling has both a value whose first number can only be the day and a value whose second number can only be the day. It does not say which order is right. Because it looks at one spelling at a time, it misses dates without leading zeros: `25/8/2026` and `8/25/2026` are two spellings.
+- The hint appears when one spelling has both a value whose first number can only be the day and a value whose second number can only be the day. It does not say which order is right. It looks at one spelling at a time; the `day/month order` section looks at the whole column (see below).
 - Blank values, and rows too short to have the column, are counted but not compared. Empty lines are not rows.
 - Only the first 2,000 distinct values are compared. The report says how many were skipped, and the exit code is then 1 or 2, never 0.
 - The file must be UTF-8. An unknown or repeated column name, a column with no values, a time without a date, or broken quoting is an error (exit code 3).
+
+#### Day/month order of the whole column
+
+This needs a version newer than 0.2.2. Parsers can agree on every row and still read a column wrongly, because each row is parsed on its own. For this `mixed.csv`:
+
+```
+id,created_at
+1,25/8/2026
+2,8/25/2026
+3,3/8/2026
+4,4/8/2026
+```
+
+a real run gives (exit code 0, because the two parsers agree):
+
+```
+$ date-twinread --csv mixed.csv --column created_at --libs dateutil,pandas
+date-twinread 0.2.2
+read by: dateutil 4.0.0, pandas 3.1.2
+skipped: none
+
+column 'created_at': 4 rows, 4 distinct values, 0 blank
+
+day/month order: WARNING, both orders are used, so no single format reads every row correctly
+  only day first works: 1 row, first 25/8/2026 (line 2)
+  only month first works: 1 row, first 8/25/2026 (line 3)
+  either order works: 2 rows, first 3/8/2026 (line 4); ask the data source which order these use
+
+SAME  9/9/9999  0 of 2 rows read differently
+  SAME  2 rows (lines 4, 5), for example 3/8/2026
+       Sun 2026-03-08 00:00, no time zone
+
+SAME  99/9/9999  0 of 1 row read differently
+  SAME  1 row (line 2), for example 25/8/2026
+       Tue 2026-08-25 00:00, no time zone
+
+SAME  9/99/9999  0 of 1 row read differently
+  SAME  1 row (line 3), for example 8/25/2026
+       Tue 2026-08-25 00:00, no time zone
+
+0 of 4 rows read differently.
+```
+
+The section counts every row that starts with two one- or two-digit numbers and a two- or four-digit year with the same separator (`/`, `-` or `.`), with or without leading zeros and with or without a time after it. Other values, such as ISO 8601 dates, are not counted, and a column with none of these dates has no section.
+
+- **Both orders are used**: some rows only work as day/month and others only as month/day. No format is right for all of them; ask the data source about the rows where either order works.
+- **Probably day first**, or **month first**: only one kind of evidence was found. The section gives the `strptime` format, such as `%d/%m/%Y`, and says how many rows follow that order only by inference. If the rows use more than one separator, year length or time layout, it lists the formats instead of choosing one.
+- **Cannot be told**: no row settles the order.
+- Dates such as `8/8/2026` are the same in either order, and `25/25/2026` or `31/4/2026` are not dates in either order. Both are counted apart.
+
+It is only a report: it does not change the file, the comparison or the exit code. Three two-digit numbers are taken to end with the year, so a column of `YY-MM-DD` dates is misjudged. A single date that could be either, in a column otherwise written another way, is left out of the text and appears only in the JSON.
+
+#### Other input and JSON
 
 Without a header line, give the column's number; `tab` is the separator of a TSV file. `-` reads from a pipe:
 
@@ -178,7 +237,7 @@ date-twinread --csv orders.tsv --no-header --column 2 --delimiter tab --libs dat
 cat orders.csv | date-twinread --csv - --column created_at --libs dateutil,Date
 ```
 
-With `--json`, `inputs` holds the distinct values that were compared, `summary` counts those values, and an extra `csv` block counts rows: `rows`, `distinct_values`, `blank_rows`, `short_rows`, `skipped_values`, `skipped_rows`, `differ_rows` and `groups` (one per spelling).
+With `--json`, `inputs` holds the distinct values that were compared, `summary` counts those values, and an extra `csv` block counts rows: `rows`, `distinct_values`, `blank_rows`, `short_rows`, `skipped_values`, `skipped_rows`, `differ_rows`, `column_order` and `groups` (one per spelling). `column_order` is `null` if no row was counted; otherwise it has `status` (`mixed`, `day_first`, `month_first`, `undecided` or `no_effect`), the rows, first example and line of each class, and `format` (`null` if there is no single one).
 
 ### Readings
 
