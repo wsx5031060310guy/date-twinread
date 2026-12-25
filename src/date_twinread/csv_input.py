@@ -345,19 +345,26 @@ _FOUR_DIGIT_YEAR = re.compile(
     r"|[0-9]{1,2}([-/.])[0-9]{1,2}\1[0-9]{4}(?![0-9]))")
 
 # Printed for the user to copy. ASCII only, so that it can be printed on any console.
+# It accepts exactly the values that roc_date() in compare.py reports: change both together.
 ROC_PYTHON = r'''# First confirm with the data source that this column really holds ROC years.
 import re
 from datetime import date
 # \u6c11\u570b before the year means "ROC"; \u5e74, \u6708 and \u65e5 mean year, month and day
-ROC_DATE = re.compile(
-    r"\s*(?:(?:\u4e2d\u83ef)?\u6c11\u570b\s*|(?=1[0-9][0-9]))0{0,2}([1-9][0-9]{0,2})"
-    r"\s*[-/.\u5e74]\s*([0-9]{1,2})\s*[-/.\u6708]\s*([0-9]{1,2})\s*\u65e5?\s*")
+ROC_NUMERIC = re.compile(
+    r"\s*(?P<roc>(?:\u4e2d\u83ef)?\u6c11\u570b\s*)?(?P<y>\d{1,3})(?P<sep>[-/.])(?P<m>\d{1,2})(?P=sep)(?P<d>\d{1,2})\s*",
+    re.ASCII)
+ROC_WRITTEN = re.compile(
+    r"\s*(?P<roc>(?:\u4e2d\u83ef)?\u6c11\u570b)\s*(?P<y>\d{1,3})\s*\u5e74"
+    r"\s*(?P<m>\d{1,2})\s*\u6708\s*(?P<d>\d{1,2})\s*\u65e5\s*", re.ASCII)
 def roc_to_date(text):
-    match = ROC_DATE.fullmatch(text)
-    if match is None:
-        raise ValueError(f"not an ROC date: {text!r}")
-    year, month, day = map(int, match.groups())
-    return date(year + 1911, month, day)  # raises ValueError if the date does not exist
+    match = ROC_NUMERIC.fullmatch(text) or ROC_WRITTEN.fullmatch(text)
+    if match:
+        roc, year, month, day = match.group("roc", "y", "m", "d")
+        # without \u6c11\u570b: only years 100 to 199, and month and day both zero-padded or neither
+        padded = {len(n) == 2 for n in (month, day) if int(n) < 10}
+        if int(year) > 0 and (roc or (100 <= int(year) <= 199 and len(padded) < 2)):
+            return date(int(year) + 1911, int(month), int(day))  # raises ValueError if the date does not exist
+    raise ValueError(f"not an ROC date: {text!r}")
 '''
 
 

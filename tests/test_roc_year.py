@@ -3,11 +3,12 @@
 import json
 import re
 from datetime import date, timedelta
+from itertools import product
 
 import pytest
 
 from date_twinread.cli import run
-from date_twinread.compare import Reading, compare, note_text, notes_for
+from date_twinread.compare import Reading, compare, note_text, notes_for, roc_conversion, roc_date
 from date_twinread.csv_input import ROC_PYTHON, find_roc_years, read_column
 
 MAYBE = "this may be a date in the ROC (Minguo) calendar used in Taiwan, whose year is the Gregorian year minus 1911"
@@ -198,10 +199,33 @@ def test_the_printed_code_agrees_with_the_report(report):
 
 
 @pytest.mark.parametrize("value", ["2026-12-25", "12/25/2026", "99/12/25", "200/1/1", "115/13/1", "115/12/25/3", "",
-                                   "民國前1年1月1日", "115/12/25 10:30"])
+                                   "民國前1年1月1日", "115/12/25 10:30", "115/01/5", "115/1/05", "115年12月25日",
+                                   "115/12-25", "民國115年12/25", "民國115年12月25", "115 / 12 / 25", "0115/12/25",
+                                   "民國000年1月1日", "115/12/25\u3000"])
 def test_the_printed_code_refuses_other_values(value):
     with pytest.raises(ValueError):
         roc_to_date()(value)
+
+
+def test_the_printed_code_accepts_exactly_what_the_note_reports():
+    convert = roc_to_date()
+    fields = ("0", "00", "1", "01", "5", "05", "12", "13", "29", "31", "32", "005")
+    marks = ("", "民國", "民國 ", "中華民國", "中華", "西元", "\u3000", " ")
+    years = ("0", "000", "1", "99", "099", "100", "0115", "00115", "114", "115", "199", "200", "999", "2026", "１１５")
+    shapes = ("{}/{}/{}", "{}-{}-{}", "{}.{}.{}", "{}/{}-{}", "{} / {} / {}", "{}年{}月{}日", "{} 年 {} 月 {} 日 ",
+              "{}年{}月{}", "{}年{}/{}", "{}/{}/{}日", "{}\u3000年{}月{}日", "{}/{}/{} 10:30")
+    accepted = 0
+    for mark, year, shape, month, day in product(marks, years, shapes, fields, fields):
+        value = mark + shape.format(year, month, day)
+        converted = roc_date(value)
+        expected = roc_conversion(converted) if converted else (None, False)
+        try:
+            result = convert(value).isoformat()
+        except ValueError:
+            result = None
+        assert result == (expected[0] if expected[1] else None), value
+        accepted += result is not None
+    assert accepted > 1000
 
 
 def test_every_day_of_a_century_is_converted():

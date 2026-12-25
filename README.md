@@ -292,15 +292,21 @@ possible ROC years: most values look like one (3 of 4 rows, lines 2, 3, 4)
 import re
 from datetime import date
 # \u6c11\u570b before the year means "ROC"; \u5e74, \u6708 and \u65e5 mean year, month and day
-ROC_DATE = re.compile(
-    r"\s*(?:(?:\u4e2d\u83ef)?\u6c11\u570b\s*|(?=1[0-9][0-9]))0{0,2}([1-9][0-9]{0,2})"
-    r"\s*[-/.\u5e74]\s*([0-9]{1,2})\s*[-/.\u6708]\s*([0-9]{1,2})\s*\u65e5?\s*")
+ROC_NUMERIC = re.compile(
+    r"\s*(?P<roc>(?:\u4e2d\u83ef)?\u6c11\u570b\s*)?(?P<y>\d{1,3})(?P<sep>[-/.])(?P<m>\d{1,2})(?P=sep)(?P<d>\d{1,2})\s*",
+    re.ASCII)
+ROC_WRITTEN = re.compile(
+    r"\s*(?P<roc>(?:\u4e2d\u83ef)?\u6c11\u570b)\s*(?P<y>\d{1,3})\s*\u5e74"
+    r"\s*(?P<m>\d{1,2})\s*\u6708\s*(?P<d>\d{1,2})\s*\u65e5\s*", re.ASCII)
 def roc_to_date(text):
-    match = ROC_DATE.fullmatch(text)
-    if match is None:
-        raise ValueError(f"not an ROC date: {text!r}")
-    year, month, day = map(int, match.groups())
-    return date(year + 1911, month, day)  # raises ValueError if the date does not exist
+    match = ROC_NUMERIC.fullmatch(text) or ROC_WRITTEN.fullmatch(text)
+    if match:
+        roc, year, month, day = match.group("roc", "y", "m", "d")
+        # without \u6c11\u570b: only years 100 to 199, and month and day both zero-padded or neither
+        padded = {len(n) == 2 for n in (month, day) if int(n) < 10}
+        if int(year) > 0 and (roc or (100 <= int(year) <= 199 and len(padded) < 2)):
+            return date(int(year) + 1911, int(month), int(day))  # raises ValueError if the date does not exist
+    raise ValueError(f"not an ROC date: {text!r}")
 
 SAME  999/99/99  0 of 1 row read differently
   SAME  1 row (line 2), for example 115/12/25
@@ -327,7 +333,7 @@ The section appears once for the whole column, if at least one value looks like 
 - **What does not**: a two-digit year (`99/12/25` is 2010-12-25 in the ROC calendar, but looks like any other short date), and a date followed by a time (`115/12/25 10:30`). In a column these are counted as *written another way*.
 - **False alarms**: anything else with three such numbers, such as the version number `120.1.5`, a part number, or a real date in the years 100 to 199.
 - **Rows with four-digit years** in the same column are listed apart: adding 1911 to them would be wrong.
-- **The Python code** uses only the standard library. It is printed if more than half of the values look like ROC dates. It raises `ValueError` for a date that does not exist, such as `114/2/29`, instead of rolling it over, and for a value it does not recognize, such as `2026-12-25`.
+- **The Python code** uses only the standard library. It is printed if more than half of the values look like ROC dates. It raises `ValueError` for a date that does not exist, such as `114/2/29`, instead of rolling it over, and for every value that is not counted above, such as `2026-12-25`, `115/01/5` or `115年12月25日` without `民國`.
 
 The exit code does not change.
 
