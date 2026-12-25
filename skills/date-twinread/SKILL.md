@@ -49,6 +49,8 @@ With `--csv`, values are summed up by spelling (digits as `9`, letters as `A`). 
 - `probably day first` / `month first` (`day_first`, `month_first`): parse with the given `strptime` format instead of a guessing parser. The `inferred` rows are not proven. With two-digit years, check that the values are not `YY-MM-DD`.
 - `cannot be told` (`undecided`): ask; do not pick an order. `makes no difference` (`no_effect`): no row depends on it.
 
+A `roc_year` note, or `possible ROC years:` with `--csv` (JSON: `csv.roc_year`, also newer than 0.2.2), means that a year such as 115 may be in Taiwan's ROC calendar (Gregorian year minus 1911, so 115 is 2026): confirm with the data source before converting, and never add 1911 to the rows with four-digit years.
+
 Check the skipped count: only the first 2,000 distinct values are compared.
 
 Exit codes: `0` all strings read the same; `1` at least one string read differently; `2` fewer than 2 parsers available (install Node / the libraries), or `--csv` found no difference but skipped some values; `3` usage error, a CSV column that cannot be read, or `--install-js` failed.

@@ -79,6 +79,8 @@ NOTE_TEXT = {
                       "convert it to a number first",
     "basic_format": "ISO 8601 basic format, written without - and : separators: some parsers only read the extended "
                     "format (2026-03-08T10:00:00Z) and reject this one",
+    "roc_year": "this may be a date in the ROC (Minguo) calendar used in Taiwan, whose year is the Gregorian year "
+                "minus 1911",
 }
 NEGATIVE_TIMESTAMP_TEXT = ("a minus sign and digits can be a Unix timestamp before 1970, but no parser here reads "
                            "a string as one: convert it to a number first")
@@ -204,6 +206,9 @@ _LOWERCASE_Z = re.compile(
 _BASIC_FORMAT = re.compile(
     r"\d{4}(?:\d{4}|W\d{2}\d?)[Tt ](?:[01]\d|2[0-3])(?:[0-5]\d(?:[0-5]\d(?:[.,]\d+)?)?)?"
     r"(?:[Zz]|[+-](?:[01]\d|2[0-3])(?::?[0-5]\d)?)?", re.ASCII)
+# a year of the ROC calendar: 115/12/25, 115-1-5, 115.01.05; or, marked as one, 民國115年12月25日, 民國99/1/5
+_ROC_NUMERIC = re.compile(r"\s*((?:中華)?民國\s*)?(\d{1,3})([-/.])(\d{1,2})\3(\d{1,2})\s*", re.ASCII)
+_ROC_WRITTEN = re.compile(r"\s*(?:中華)?民國\s*(\d{1,3})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日\s*", re.ASCII)
 _WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 _MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
 # an RFC 2822 date with its weekday: Sun, 08 Mar 2026
@@ -282,6 +287,30 @@ def _slash_note(s: str) -> str | None:
     return "slash_date" if _SLASH.match(s) else None
 
 
+def roc_date(s: str) -> tuple[int, int, int] | None:
+    """The Gregorian year, month and day if s may be an ROC calendar date. The day may not exist in that month."""
+    if m := _ROC_WRITTEN.fullmatch(s):
+        year, month, day = m.groups()
+    elif m := _ROC_NUMERIC.fullmatch(s):
+        marked, year, _, month, day = m.groups()
+        if not marked:
+            # without the marker: only 100 to 199, and month and day both padded or both not
+            padded = {len(n) == 2 for n in (month, day) if int(n) < 10}
+            if not 100 <= int(year) <= 199 or len(padded) == 2:
+                return None
+    else:
+        return None
+    if int(year) < 1 or not 1 <= int(month) <= 12 or not 1 <= int(day) <= 31:
+        return None
+    return int(year) + 1911, int(month), int(day)
+
+
+def roc_conversion(converted: tuple[int, int, int]) -> tuple[str, bool]:
+    """The converted date as YYYY-MM-DD, and whether it exists."""
+    year, month, day = converted
+    return f"{year:04d}-{month:02d}-{day:02d}", _date_exists(year, month, day)
+
+
 def notes_for(s: str) -> list[str]:
     """Note codes that apply to the literal string, in the documented order."""
     notes = []
@@ -305,11 +334,17 @@ def notes_for(s: str) -> list[str]:
         notes.append("two_digit_year")
     if _UNIX_TIMESTAMP.fullmatch(s):
         notes.append("unix_timestamp")
+    if roc_date(s):
+        notes.append("roc_year")
     return notes
 
 
 def note_text(code: str, s: str) -> str:
-    """The note's description; for a Unix timestamp, also the moment the digits stand for."""
+    """The note's description; for a Unix timestamp or an ROC date, also the moment or date it stands for."""
+    if code == "roc_year" and (converted := roc_date(s)):
+        text, exists = roc_conversion(converted)
+        return NOTE_TEXT[code] + (f"; if so, it is {text} in the Gregorian calendar" if exists else
+                                  f"; if so, the date does not exist: there is no {text} in the Gregorian calendar")
     if code != "unix_timestamp":
         return NOTE_TEXT[code]
     if s.startswith("-"):
@@ -371,7 +406,10 @@ def compare(s: str, readings: dict[str, Reading]) -> InputResult:
     """Compare the readings of the available parsers for one string."""
     groups = group_readings(readings)
     status = "same" if len(groups) <= 1 else "differ"
-    notes = notes_for(s) if status == "differ" else []
+    notes = notes_for(s)
+    if status == "same":
+        # the parsers can agree on a year that is 1911 years off, or all reject the string
+        notes = [code for code in notes if code == "roc_year"]
     if "two_digit_year" not in notes and _century_apart(readings.values()):
         notes.append("two_digit_year")
     if _only_python_rejects(readings):
