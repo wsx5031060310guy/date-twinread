@@ -54,6 +54,10 @@ KIND_TEXT = {
 NOTE_TEXT = {
     "date_only": "date only: some parsers read it as UTC midnight, others as local midnight or with no time zone",
     "no_offset": "no UTC offset: each parser picks UTC, the machine's time zone, or none",
+    "ambiguous_zone": "a time zone abbreviation is not a UTC offset: some parsers drop it, some assume one of its "
+                      "meanings, others reject the string",
+    "ordinal_date": "ISO 8601 ordinal date, a year and the day of that year (2026-060 is March 1): some parsers "
+                    "reject it, others read the digits as a month and a day",
     "nonexistent_date": "this date does not exist: some parsers roll it over into another date instead of rejecting it",
     "hour_24": "24:00 is the end of the day in ISO 8601: some parsers read it as the next midnight, others reject it",
     "weekday_mismatch": "the weekday does not match the date: parsers that accept the string ignore the weekday "
@@ -82,6 +86,10 @@ NOTE_TEXT = {
 }
 NEGATIVE_TIMESTAMP_TEXT = ("a minus sign and digits can be a Unix timestamp before 1970, but no parser here reads "
                            "a string as one: convert it to a number first")
+ZONE_MEANINGS = {
+    "CST": "UTC-06:00 in North America, UTC+08:00 in China or UTC-05:00 in Cuba",
+    "IST": "UTC+05:30 in India, UTC+01:00 in Ireland or UTC+02:00 in Israel",
+}
 
 
 @dataclass
@@ -156,9 +164,10 @@ def _label(index: int) -> str:
 
 # four digits, or the ISO 8601 expanded form for years outside 0-9999: +010000
 _YEAR = r"(?:[+-]\d{6}|\d{4})"
+_ORDINAL_DAY = r"(?:00[1-9]|0[1-9]\d|[12]\d\d|3[0-5]\d|36[0-6])"
 _WEEK = rf"{_YEAR}(?:-W\d{{2}}(?:-\d)?|W\d{{2}}\d?)"
-# an ISO 8601 calendar or week date: 2026-03-08, 20260308, 2026-W10-7, 2026W107, 2026-W10
-_ISO_DATE = rf"(?:{_YEAR}(?:-\d{{2}}-\d{{2}}|\d{{4}})|{_WEEK})"
+# an ISO 8601 calendar, ordinal or week date: 2026-03-08, 20260308, 2026-067, 2026067, 2026-W10-7, 2026W107, 2026-W10
+_ISO_DATE = rf"(?:{_YEAR}(?:-\d{{2}}-\d{{2}}|\d{{4}}|-\d{{3}}|{_ORDINAL_DAY})|{_WEEK})"
 _DATE_ONLY = re.compile(rf"{_YEAR}-\d{{2}}-\d{{2}}|{_WEEK}", re.ASCII)
 # a clock time, but not the "05:00" of an offset
 _TIME = re.compile(r"(?<![+-])(?<![+-]\d)\d{1,2}:\d{2}", re.ASCII)
@@ -171,10 +180,17 @@ _OFFSET_AFTER_TIME = re.compile(
     r"\d{1,2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?\s*(?:[AP]M\s*)?"
     r"(?:(?:Z|UTC|GMT)\b|(?:(?:UTC|GMT)\s*)?[+-]\d{1,2}(?::?\d{2}(?::?\d{2})?)?(?![\d/-]))",
     re.ASCII | re.IGNORECASE)
+# CST or IST directly after a clock time, unless an offset follows it
+_AMBIGUOUS_ZONE = re.compile(
+    r"\d{1,2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?\s*(?:[AP]M\s*)?" rf"({'|'.join(ZONE_MEANINGS)})\b(?!\s*[+-]\d)",
+    re.ASCII | re.IGNORECASE)
 _YMD = re.compile(r"([+-]?\d{5,6}|\d{4})([-/.])(\d{1,2})\2(\d{1,2})", re.ASCII)
 # with an expanded year only before a time: -2208988800 is a timestamp
 _YMD_COMPACT = re.compile(r"(\d{4}|[+-]\d{6}(?=\d{4}[Tt ]))(\d{2})(\d{2})(?!\d)", re.ASCII)
 _YWD = re.compile(r"([+-]\d{6}|\d{4})(?:-W(\d{2})(?:-(\d))?|W(\d{2})(\d)?)(?!\d)", re.ASCII)
+# the whole date: 2026-067, or 2026067 if the last three digits can be a day; +002026067 only before a time
+_ORDINAL = re.compile(
+    rf"(?:({_YEAR})-(\d{{3}})|(\d{{4}}|[+-]\d{{6}}(?=\d{{3}}[Tt ]))({_ORDINAL_DAY}))(?=[Tt ]\d|[Zz]?\Z)", re.ASCII)
 _SLASH_YEAR_LAST = re.compile(r"(\d{1,2})/(\d{1,2})/(\d{4})(?!\d)", re.ASCII)
 _SUB_MS = re.compile(rf"(?::\d{{2}}|{_ISO_DATE}[Tt ]\d{{6}})[.,]\d{{4,}}", re.ASCII)
 _SLASH = re.compile(r"\d{1,2}/\d{1,2}/\d{2,4}", re.ASCII)
@@ -189,11 +205,11 @@ _LEAP_SECOND = re.compile(
     r"|\A\d{4}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])(?:[01]\d|2[0-3])[0-5]\d60\Z", re.ASCII)
 # negative: before 1970. Parsers take the shorter ones for a year or a month, and nearly always reject the longer ones
 _UNIX_TIMESTAMP = re.compile(r"\d{10}|\d{13}|-[1-9]\d{0,8}", re.ASCII)
-_EARLY_YEAR = re.compile(r"(00\d{2})(?:[-/.]\d|\d{4}(?!\d))", re.ASCII)
+_EARLY_YEAR = re.compile(r"(00\d{2})(?:[-/.]\d|\d{3,4}(?!\d))", re.ASCII)
 _YEAR_ZERO = re.compile(r"(?:0000|[+-]000000)(?:[-/.]\d|-?W\d{2}|\d{4}(?!\d))", re.ASCII)
 # a year with more than four digits: +010000-01-01, +010000W011, +0100000101T00, and 10000-01-01, which is not ISO 8601
 _EXPANDED_YEAR = re.compile(
-    r"[+-]?\d{5,6}-\d{1,2}-\d{1,2}(?!\d)|[+-]\d{6}(?:-\d{2}(?!\d)|-?W\d{2}|\d{4}[Tt ])", re.ASCII)
+    r"[+-]?\d{5,6}-\d{1,2}-\d{1,2}(?!\d)|[+-]\d{6}(?:-\d{2,3}(?!\d)|-?W\d{2}|\d{3,4}[Tt ])", re.ASCII)
 _LOWERCASE_T = re.compile(_ISO_DATE + r"t\d{2}", re.ASCII)
 # a z that ends a clock time and the string
 _LOWERCASE_Z = re.compile(
@@ -206,9 +222,13 @@ _BASIC_FORMAT = re.compile(
     r"(?:[Zz]|[+-](?:[01]\d|2[0-3])(?::?[0-5]\d)?)?", re.ASCII)
 _WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 _MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
-# an RFC 2822 date with its weekday: Sun, 08 Mar 2026
+_WEEKDAY_NAME = r"mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?"
+_MONTH_NAME = (r"jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:tember)?"
+               r"|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?")
+# an RFC 2822 date: Sun, 08 Mar 2026. The weekday is optional; full names and a missing comma are not RFC 2822,
+# but the parsers that read these dates accept them
 _RFC_2822_DATE = re.compile(
-    rf"\s*({'|'.join(_WEEKDAYS)}),\s*(\d{{1,2}})\s+({'|'.join(_MONTHS)})\s+(\d{{4}}|\d{{2}})(?!\d)",
+    rf"\s*(?:({_WEEKDAY_NAME})(?:,\s*|\s+))?(\d{{1,2}})\s+({_MONTH_NAME})\s+(\d{{4}}|\d{{2}})(?![\w:])",
     re.ASCII | re.IGNORECASE)
 
 
@@ -251,22 +271,37 @@ def _is_nonexistent_date(s: str) -> bool:
     return False
 
 
+def _rfc_2822_dates(m: re.Match) -> list[tuple[int, int, int]]:
+    """The real dates an _RFC_2822_DATE match can stand for: a two-digit year can be in either century."""
+    day, month, year = int(m[2]), _MONTHS.index(m[3][:3].lower()) + 1, int(m[4])
+    years = (year,) if len(m[4]) == 4 else (1900 + year, 2000 + year)
+    return [(y, month, day) for y in years if _date_exists(y, month, day)]
+
+
 def _is_weekday_mismatch(s: str) -> bool:
     """True if s starts with an RFC 2822 date that exists but falls on another weekday."""
     m = _RFC_2822_DATE.match(s)
-    if not m:
+    if not m or not m[1]:
         return False
-    weekday, month = _WEEKDAYS.index(m[1].lower()), _MONTHS.index(m[3].lower()) + 1
-    day, year = int(m[2]), int(m[4])
-    # a two-digit year is wrong only if the weekday is wrong in both centuries
-    years = (year,) if len(m[4]) == 4 else (1900 + year, 2000 + year)
-    weekdays = [date(y, month, day).weekday() for y in years if y >= 1 and _date_exists(y, month, day)]
-    return bool(weekdays) and weekday not in weekdays
+    weekdays = [date(*ymd).weekday() for ymd in _rfc_2822_dates(m) if ymd[0] >= 1]
+    return bool(weekdays) and _WEEKDAYS.index(m[1][:3].lower()) not in weekdays
+
+
+def _ordinal_and_rfc_2822_notes(s: str) -> list[str]:
+    """ordinal_date, and nonexistent_date for the two layouts _is_nonexistent_date does not cover."""
+    if m := _ORDINAL.match(s):
+        year, day = int(m[1] or m[3]), int(m[2] or m[4])
+        exists = 1 <= day <= 337 + _days_in_month(year, 2)  # 337 days outside February
+        return ["ordinal_date"] if exists else ["ordinal_date", "nonexistent_date"]
+    m = _RFC_2822_DATE.match(s)
+    return ["nonexistent_date"] if m and not _rfc_2822_dates(m) else []
 
 
 def _has_time_without_offset(s: str) -> bool:
     if _ISO_TIME_NO_COLON.fullmatch(s):
         return True
+    if _AMBIGUOUS_ZONE.search(s):
+        return False  # ambiguous_zone
     return bool(_TIME.search(s)) and not _ZONE_END.search(s) and not _OFFSET_AFTER_TIME.search(s)
 
 
@@ -289,6 +324,8 @@ def notes_for(s: str) -> list[str]:
         notes.append("date_only")
     if _has_time_without_offset(s):
         notes.append("no_offset")
+    if _AMBIGUOUS_ZONE.search(s):
+        notes.append("ambiguous_zone")
     if _is_nonexistent_date(s):
         notes.append("nonexistent_date")
     if _is_weekday_mismatch(s):
@@ -309,7 +346,10 @@ def notes_for(s: str) -> list[str]:
 
 
 def note_text(code: str, s: str) -> str:
-    """The note's description; for a Unix timestamp, also the moment the digits stand for."""
+    """The note's description, with the abbreviation's meanings or the moment a Unix timestamp stands for."""
+    if code == "ambiguous_zone" and (m := _AMBIGUOUS_ZONE.search(s)):
+        name = m[1].upper()
+        return f"{NOTE_TEXT[code]} ({name} can be {ZONE_MEANINGS[name]})"
     if code != "unix_timestamp":
         return NOTE_TEXT[code]
     if s.startswith("-"):
@@ -372,6 +412,10 @@ def compare(s: str, readings: dict[str, Reading]) -> InputResult:
     groups = group_readings(readings)
     status = "same" if len(groups) <= 1 else "differ"
     notes = notes_for(s) if status == "differ" else []
+    if status == "differ":
+        # in the documented order: after the notes about the zone
+        at = sum(code in ("date_only", "no_offset", "ambiguous_zone") for code in notes)
+        notes[at:at] = _ordinal_and_rfc_2822_notes(s)
     if "two_digit_year" not in notes and _century_apart(readings.values()):
         notes.append("two_digit_year")
     if _only_python_rejects(readings):
