@@ -6,13 +6,14 @@ import argparse
 import json
 import re
 import sys
+from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
 from . import __version__, libs
 from .compare import LIBRARIES, InputResult, Reading, compare, note_text
-from .csv_input import (LINES_SHOWN, VALUE_LIMIT, Column, CsvError, Spelling, group_by_spelling, parse_delimiter,
-                        read_column)
+from .csv_input import (LINES_SHOWN, ORDER_CLASSES, VALUE_LIMIT, Column, ColumnOrder, CsvError, Spelling,
+                        find_column_order, group_by_spelling, parse_delimiter, read_column)
 
 EXIT_SAME, EXIT_DIFFER, EXIT_TOO_FEW, EXIT_USAGE = 0, 1, 2, 3
 WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
@@ -240,12 +241,57 @@ def mixed_order_text(spelling: Spelling) -> str:
             f"(line {day_line}), the second in {shown(month_first)} (line {month_line})")
 
 
-def csv_lines(column: Column, spellings: list[Spelling], tz, tz_name) -> list[str]:
+def order_heading(order: ColumnOrder) -> str:
+    if order.status == "mixed":
+        return "WARNING, both orders are used, so no single format reads every row correctly"
+    if order.status == "undecided":
+        return "cannot be told from this column"
+    if order.status == "no_effect":
+        return "makes no difference in this column"
+    text = f"probably {order.status.replace('_', ' ')} in every row"
+    if order.format is not None:
+        return f"{text}, strptime format {shown(order.format)}"
+    ways = [f"{shown(f.format)}{'' if f.whole_value else ' and more text'} ({count(f.rows, 'row')})" for f in order.formats]
+    return f"{text}, but no single format fits: {', '.join(ways)}"
+
+
+def order_lines(order: ColumnOrder | None) -> list[str]:
+    """The day/month order of the whole column, or nothing if it has no say."""
+    if order is None:
+        return []
+    if order.status == "undecided" and order.counted_rows == 1 and order.other_rows:
+        return []  # one stray date says nothing about the column; its own entry covers it
+    if order.status in ("mixed", "undecided"):
+        either = "; ask the data source which order these use"
+    else:
+        either = f"; {order.status.replace('_', ' ')} is inferred from the other rows"
+    texts = {
+        "day_first": "only day first works",
+        "month_first": "only month first works",
+        "either": "either order works",
+        "same_date": "same date in either order",
+        "invalid": "not a date in either order",
+    }
+    out = [f"day/month order: {order_heading(order)}"]
+    for name in ORDER_CLASSES:
+        c = order.counts[name]
+        if c.rows:
+            out.append(f"  {texts[name]}: {count(c.rows, 'row')}, first {shown(c.example)} (line {c.line})"
+                       + (either if name == "either" else ""))
+    if order.other_rows:
+        out.append(f"  written another way, not counted here: {count(order.other_rows, 'row')}"
+                   + ("; the format above does not read these" if order.format else ""))
+    if any("%y" in f.format for f in order.formats):
+        out.append("  two-digit years: the last number is taken as the year")
+    return out + [""]
+
+
+def csv_lines(column: Column, spellings: list[Spelling], order: ColumnOrder | None, tz, tz_name) -> list[str]:
     title = f"column {column.number}" if column.name is None else f"column {column.name!r}"
     line = f"{title}: {count(column.rows, 'row')}, {count(len(column.values), 'distinct value')}, {column.blank_rows} blank"
     if column.short_rows:
         line += f" ({column.short_rows} in rows with too few columns)"
-    out = [line, ""]
+    out = [line, "", *order_lines(order)]
     for s in spellings:
         if not s.outcomes:
             continue
@@ -278,7 +324,8 @@ def csv_lines(column: Column, spellings: list[Spelling], tz, tz_name) -> list[st
 
 
 def render_text(libraries, results: list[InputResult] | None, tz, tz_name,
-                column: Column | None = None, spellings: list[Spelling] | None = None) -> str:
+                column: Column | None = None, spellings: list[Spelling] | None = None,
+                order: ColumnOrder | None = None) -> str:
     out = []
     head = f"date-twinread {__version__}"
     if tz_name:
@@ -293,7 +340,7 @@ def render_text(libraries, results: list[InputResult] | None, tz, tz_name,
         out.append(f"{len(ok)} parser(s) available; at least 2 are needed to compare.")
         return "\n".join(out) + "\n"
     if column is not None:
-        return "\n".join(out + csv_lines(column, spellings, tz, tz_name)) + "\n"
+        return "\n".join(out + csv_lines(column, spellings, order, tz, tz_name)) + "\n"
     for result in results:
         if result.status == "same":
             out.append(f"SAME  {result.input}")
@@ -345,7 +392,20 @@ def result_json(result: InputResult, tz) -> dict:
     }
 
 
-def csv_json(column: Column, spellings: list[Spelling], compared: bool, tz) -> dict:
+def order_json(order: ColumnOrder | None) -> dict | None:
+    if order is None:
+        return None
+    return {
+        "status": order.status,
+        "counted_rows": order.counted_rows,
+        "other_rows": order.other_rows,
+        **{name: asdict(order.counts[name]) for name in ORDER_CLASSES},
+        "format": order.format,
+        "formats": [asdict(f) for f in order.formats],
+    }
+
+
+def csv_json(column: Column, spellings: list[Spelling], order: ColumnOrder | None, compared: bool, tz) -> dict:
     """The csv block. Without a comparison, differ_rows is null: 0 would look like a result."""
     skipped = sum(s.skipped_values for s in spellings)
     return {
@@ -358,6 +418,7 @@ def csv_json(column: Column, spellings: list[Spelling], compared: bool, tz) -> d
         "skipped_values": skipped,
         "skipped_rows": sum(s.skipped_rows for s in spellings),
         "differ_rows": sum(s.differ_rows for s in spellings) if compared else None,
+        "column_order": order_json(order),
         "groups": [
             {
                 "pattern": s.pattern,
@@ -445,15 +506,16 @@ def run(argv=None) -> int:
     else:
         exit_code = EXIT_SAME
 
-    spellings = None
+    spellings = order = None
     if column is not None:
+        order = find_column_order(column)
         spellings = group_by_spelling(column, {r.input: r for r in results or []})
 
     if args.json:
-        csv_block = None if column is None else csv_json(column, spellings, results is not None, tz)
+        csv_block = None if column is None else csv_json(column, spellings, order, results is not None, tz)
         output = render_json(libraries, results, strings, tz, args.tz, exit_code, csv_block)
     else:
-        output = render_text(libraries, results, tz, args.tz, column, spellings)
+        output = render_text(libraries, results, tz, args.tz, column, spellings, order)
     sys.stdout.write(output.encode("utf-8", "backslashreplace").decode("utf-8"))
 
     return exit_code

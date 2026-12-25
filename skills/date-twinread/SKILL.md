@@ -41,7 +41,15 @@ Each string is `SAME` (every parser agrees, including "rejected by every parser"
 
 Each non-A group says how it differs from A: `rejects it`, `accepts it where A rejects`, `same time, but only to the millisecond`, `same clock time, different time zone`, `reads a different date or time`. `note:` lines name the risky part of the string.
 
-With `--csv`, values are summed up by spelling (digits as `9`, letters as `A`). Each entry under a spelling is one way the parsers split, with its row count, first 5 file line numbers and an example. In JSON, rows are counted in the `csv` block (`csv.differ_rows`, `csv.groups[].outcomes[]`), while `inputs` and `summary` count distinct values. `hint: this column may mix day/month and month/day` is not a verdict: ask where the data came from before choosing an order. Check the skipped count: only the first 2,000 distinct values are compared.
+With `--csv`, values are summed up by spelling (digits as `9`, letters as `A`). Each entry under a spelling is one way the parsers split, with its row count, first 5 file line numbers and an example. In JSON, rows are counted in the `csv` block (`csv.differ_rows`, `csv.groups[].outcomes[]`), while `inputs` and `summary` count distinct values. `hint: this column may mix day/month and month/day` is not a verdict: ask where the data came from before choosing an order.
+
+`day/month order:` (JSON: `csv.column_order`, also newer than 0.2.2) sums up the whole column, across spellings. Read it even when the exit code is 0: the parsers can agree on every row of a column that mixes both orders.
+
+- `WARNING, both orders are used` (`mixed`): do not parse the column with one format. Ask the data source about the rows where either order works.
+- `probably day first` / `month first` (`day_first`, `month_first`): parse with the given `strptime` format instead of a guessing parser. The `inferred` rows are not proven. With two-digit years, check that the values are not `YY-MM-DD`.
+- `cannot be told` (`undecided`): ask; do not pick an order. `makes no difference` (`no_effect`): no row depends on it.
+
+Check the skipped count: only the first 2,000 distinct values are compared.
 
 Exit codes: `0` all strings read the same; `1` at least one string read differently; `2` fewer than 2 parsers available (install Node / the libraries), or `--csv` found no difference but skipped some values; `3` usage error, a CSV column that cannot be read, or `--install-js` failed.
 
