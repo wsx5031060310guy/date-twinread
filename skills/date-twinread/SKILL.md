@@ -25,6 +25,7 @@ uvx date-twinread '<string>' --tz <the user's time zone>
 - `--tz` takes an IANA name such as `Asia/Taipei` or `America/New_York`; it only adds a second display of fixed moments in that zone. Use the user's zone, not the machine's.
 - The JavaScript parsers need Node.js and the `dayjs`, `luxon` and `date-fns` libraries. Run `uvx date-twinread --install-js` once first, or run the command from a project folder that already has those libraries installed (the project's own versions are preferred).
 - Many strings: one per line in a file, `uvx date-twinread --file dates.txt` (or `--file -` for stdin).
+- A date column of a CSV file: `uvx date-twinread --csv orders.csv --column created_at` (`-` for stdin; `--no-header --column 2` without a header line; `--delimiter tab` for TSV). Needs a version newer than 0.2.2. Do not pass a CSV file to `--file`: each whole line would be read as one date, every parser would reject it, and the exit code would be 0.
 - Add `--json` for machine-readable output; `--libs Date,fromisoformat` to limit the parsers.
 
 ## Reading the result
@@ -40,7 +41,9 @@ Each string is `SAME` (every parser agrees, including "rejected by every parser"
 
 Each non-A group says how it differs from A: `rejects it`, `accepts it where A rejects`, `same time, but only to the millisecond`, `same clock time, different time zone`, `reads a different date or time`. `note:` lines name the risky part of the string.
 
-Exit codes: `0` all strings read the same; `1` at least one string read differently; `2` fewer than 2 parsers available (install Node / the libraries); `3` usage error or `--install-js` failed.
+With `--csv`, values are summed up by spelling (digits as `9`, letters as `A`). Each entry under a spelling is one way the parsers split, with its row count, first 5 file line numbers and an example. In JSON, rows are counted in the `csv` block (`csv.differ_rows`, `csv.groups[].outcomes[]`), while `inputs` and `summary` count distinct values. `hint: this column may mix day/month and month/day` is not a verdict: ask where the data came from before choosing an order. Check the skipped count: only the first 2,000 distinct values are compared.
+
+Exit codes: `0` all strings read the same; `1` at least one string read differently; `2` fewer than 2 parsers available (install Node / the libraries), or `--csv` found no difference but skipped some values; `3` usage error, a CSV column that cannot be read, or `--install-js` failed.
 
 ## How to fix what it finds
 

@@ -13,6 +13,7 @@ Users: teams passing date strings back and forth between Python and JS (API JSON
   - `--file PATH`: one string per line; `-` means stdin. Strip only trailing `\r\n`, not other whitespace; skip empty lines. Can be used together with positional arguments (positional arguments come first).
   - `--tz NAME`: IANA time zone name. Affects display only: results with a time zone are also converted to and shown in this time zone. No conversion by default.
   - `--libs LIST`: comma-separated; run only the specified parsers.
+  - `--csv PATH --column NAME`, `--no-header`, `--delimiter CHAR`: check one column of a CSV file (see [CSV column](#csv-column)).
   - `--json`
   - `--install-js`: install the Node libraries into the cache directory (see below).
 - Seven parsers with fixed names and order (referred to below as the "canonical order"): `fromisoformat`, `dateutil`, `pandas`, `Date`, `dayjs`, `luxon`, `date-fns`.
@@ -34,6 +35,7 @@ Users: teams passing date strings back and forth between Python and JS (API JSON
   - `src/date_twinread/libs.py`: adapters for the seven parsers, availability and version detection, `--install-js`.
   - `src/date_twinread/js_runner.js`: Node-side script (shipped as package data, already configured in `pyproject.toml`).
   - `src/date_twinread/compare.py`: readings, grouping, difference kinds, notes, report data structures.
+  - `src/date_twinread/csv_input.py`: reading a `--csv` column, summing up its values by spelling.
   - `src/date_twinread/cli.py`: argparse, text and JSON output, exit codes.
   - `src/date_twinread/__init__.py`
 - Pre-existing files (do not modify):
@@ -132,14 +134,35 @@ Each string is compared independently, considering only available parsers (skipp
 | `lowercase_tz` | starts with an ISO 8601 date, a lowercase `t` and an hour, or ends with a clock time and a lowercase `z`; some but not all parsers reject the string, or it ends with `z` and the accepted readings differ in `zone`; and neither `leap_second` nor `nonexistent_date` applies (`2026-03-08t10:00:00z`) | lowercase t or z: some parsers only accept upper case and reject the string, and pandas drops a lowercase z instead of reading it as UTC |
 | `basic_format` | entire string is a date and time in ISO 8601 basic format (`20260401T120000Z`, `2026W143T1200+0800`, also with a lowercase `t` or `z`), at least one parser accepts it and at least one rejects it, and no note other than `no_offset`, `year_zero` and `lowercase_tz` applies | ISO 8601 basic format, written without - and : separators: some parsers only read the extended format (2026-03-08T10:00:00Z) and reject this one |
 
+## CSV column
+
+`--csv PATH --column NAME` compares the values of one column. It cannot be combined with strings or `--file`; `--column`, `--no-header` and `--delimiter` need `--csv`.
+
+- **Reading**: UTF-8, an optional BOM removed; the standard `csv` module in strict mode, so an unclosed quote is an error instead of swallowing the rest of the file. `--delimiter` is one character (not `"` or a line break) or the word `tab`; the default is a comma. Records with no characters at all (empty lines) are not rows.
+- **Column**: the name must match one header field exactly, spaces included. With `--no-header`, `--column` is a number counted from 1.
+- **Values** are passed to the parsers unchanged. A value that is empty or only whitespace is blank, and so is the value of a row that ends before the column (also counted as short). Blank values are counted, not compared.
+- **Line numbers** are physical lines of the file; a record is reported on the line it starts on. At most the first 5 are listed.
+- **Limit**: each distinct value is compared once, and only the first 2,000 in order of appearance. The rest are skipped and counted.
+- **Spelling**: the value with each ASCII digit replaced by `9` and each ASCII letter by `A`. Every compared value has its own result; within a spelling, values with the same status, notes, parser groups, kinds and zones form one *outcome*, described by its first value. Spellings with differences come first, then those with more rows; outcomes are ordered the same way.
+- **Hint** `mixed_order`: values of one spelling start with two one- or two-digit numbers and a two- or four-digit year, separated by the same `/`, `-` or `.`; in one value only the first number can be the day (13–31, the other 1–12), and in another only the second. Skipped values count too. The hint does not change the exit code.
+- **Errors** (exit code 3): options combined wrongly, unreadable file, invalid CSV, bad delimiter, unknown or repeated column name (the message lists the names, or the positions), bad column number, no data rows, only blank values, or a time without a date.
+
+Text output: after the header, `column '<name>': <rows>, <distinct values>, <blank>`; for each spelling `DIFF|SAME  <spelling>  <n> of <m> rows read differently`, then its outcomes with their row counts, lines, an example and its readings; then skipped values and hints. Values that contain unprintable characters or outer whitespace are printed quoted and escaped. Spellings of which no value was compared are summed up in one entry.
+
+JSON output: `inputs` and `summary` cover the distinct values that were compared. A `csv` object is added at the end:
+
+- `column` (`null` with `--no-header`), `column_number`, `rows`, `distinct_values`, `blank_rows`, `short_rows`, `skipped_values`, `skipped_rows`, `differ_rows`.
+- `groups`, one per spelling: `pattern`, `example`, `rows`, `distinct_values`, `lines`, `differ_rows`, `skipped_values`, `skipped_rows`, `hints` (`code`, `text`) and `outcomes` (`rows`, `lines`, and `example`, which has the form of an `inputs` entry).
+- With fewer than 2 parsers nothing is compared: every value counts as skipped and `differ_rows` is `null`.
+
 ## Exit Codes
 
 | Code | Meaning |
 |---|---|
 | 0 | At least 2 parsers available, and every string is `same` (all rejecting also counts as agreement) |
 | 1 | At least 2 parsers available, and at least one string is `differ` |
-| 2 | Fewer than 2 parsers available; comparison is not possible |
-| 3 | Argument error: no strings given (and no `--install-js`), `--file` unreadable, time zone does not exist, unrecognized name in `--libs`, or `--install-js` failed. argparse errors must also return 3, not 2 |
+| 2 | Fewer than 2 parsers available, so comparison is not possible; or, with `--csv`, no value is `differ` but some were skipped |
+| 3 | Argument error: no strings given (and no `--install-js`), `--file` unreadable, time zone does not exist, unrecognized name in `--libs`, a `--csv` usage or reading error (see [CSV column](#csv-column)), or `--install-js` failed. argparse errors must also return 3, not 2 |
 
 ## Output
 
@@ -206,6 +229,7 @@ With `--tz America/New_York`, the first line becomes `date-twinread 0.1.0  UTC t
 - `tests/test_libs.py`: run every parser on every case in `expected.json`, comparing `zone` and `value` (parsed into a datetime before comparing), or rejection. Resolve Node libraries from `tests/`; skip with a reason if `node` or a library is not found; **when the `CI` environment variable is set, turn skips into failures** (every library is installed in CI, so a skip means library resolution is broken).
 - `tests/test_compare.py`: use synthetic data to test grouping, group ordering, every difference kind, and every note.
 - `tests/test_cli.py`: exit codes 0, 1, 2, 3; verbatim comparison of text output for `2026-03-08` (excluding the `read by:` line), once with and once without `--tz America/New_York`; JSON structure; `--file -` reading from stdin; invalid `--libs` name, invalid time zone, and nonexistent `--file` all return 3; stdout is empty when `--install-js` fails.
+- `tests/test_csv_input.py`: `--csv` reading, grouping, limits and errors; and, against `tests/baseline_outputs.json` (recorded before `--csv` was added), byte-for-byte output of the other modes.
 - CI and publish workflows are already in place (see above); all tests must pass in that environment with no skips.
 
 ## Agent skill

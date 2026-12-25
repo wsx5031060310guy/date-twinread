@@ -11,6 +11,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
 from . import __version__, libs
 from .compare import LIBRARIES, InputResult, Reading, compare, note_text
+from .csv_input import (LINES_SHOWN, VALUE_LIMIT, Column, CsvError, Spelling, group_by_spelling, parse_delimiter,
+                        read_column)
 
 EXIT_SAME, EXIT_DIFFER, EXIT_TOO_FEW, EXIT_USAGE = 0, 1, 2, 3
 WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
@@ -35,12 +37,16 @@ def build_parser() -> argparse.ArgumentParser:
     p = _Parser(
         prog="date-twinread",
         description="Parse date strings with Python and JavaScript parsers and list where they disagree.",
-        epilog=("Provide at least one STRING or a nonempty --file, except when running --install-js alone. "
+        epilog=("Provide at least one STRING, a nonempty --file, or --csv with --column, except when running --install-js alone. "
                 "Time-only strings are unsupported. JS parsers are skipped when Node or their packages are missing; "
                 "exit code 0 only means the parsers that ran agreed. See the skipped line."),
     )
     p.add_argument("strings", nargs="*", metavar="STRING", help="date strings to compare (optional with --file or --install-js)")
     p.add_argument("--file", metavar="PATH", help="read one string per line ('-' for stdin)")
+    p.add_argument("--csv", metavar="PATH", help="check one column of a CSV file ('-' for stdin); needs --column")
+    p.add_argument("--column", metavar="NAME", help="the --csv column's exact name, or its number with --no-header")
+    p.add_argument("--no-header", action="store_true", help="the --csv file has no header line")
+    p.add_argument("--delimiter", metavar="CHAR", help="the --csv field separator: one character, or tab (default: comma)")
     p.add_argument("--tz", metavar="NAME", help="IANA time zone to also show UTC times in")
     p.add_argument("--libs", metavar="LIST", help="case-sensitive, comma-separated parsers to run: " + ",".join(LIBRARIES))
     p.add_argument("--json", action="store_true", help="print JSON (summary.exit_code records the command's exit code)")
@@ -52,7 +58,7 @@ def build_parser() -> argparse.ArgumentParser:
 # --- input -------------------------------------------------------------------
 
 
-def read_lines(path: str) -> list[str]:
+def read_text(path: str, option: str) -> str:
     try:
         if path == "-":
             data = sys.stdin.buffer.read() if hasattr(sys.stdin, "buffer") else sys.stdin.read().encode("utf-8")
@@ -61,14 +67,41 @@ def read_lines(path: str) -> list[str]:
                 data = f.read()
         text = data.decode("utf-8")
     except (OSError, UnicodeDecodeError) as exc:
-        raise UsageError(f"cannot read --file {path}: {exc}") from exc
+        raise UsageError(f"cannot read {option} {path}: {exc}") from exc
     if text.startswith("﻿"):
         text = text[1:]
+    return text
+
+
+def read_lines(path: str) -> list[str]:
+    text = read_text(path, "--file")
     lines = []
     for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
         if line:
             lines.append(line)
     return lines
+
+
+def read_csv(args) -> Column | None:
+    """The --csv column, or None without --csv."""
+    if args.csv is None:
+        if args.column is not None or args.no_header or args.delimiter is not None:
+            raise UsageError("--column, --no-header and --delimiter need --csv")
+        return None
+    if args.strings or args.file is not None:
+        raise UsageError("--csv cannot be combined with STRING arguments or --file")
+    if args.column is None:
+        raise UsageError("--csv needs --column")
+    try:
+        delimiter = "," if args.delimiter is None else parse_delimiter(args.delimiter)
+        column = read_column(read_text(args.csv, "--csv"), args.column, header=not args.no_header, delimiter=delimiter)
+    except CsvError as exc:
+        raise UsageError(f"--csv {args.csv}: {exc}") from exc
+    for value, tally in column.values.items():
+        if TIME_ONLY.fullmatch(value):
+            raise UsageError(f"--csv {args.csv}: time without a date is not supported: {value!r} "
+                             f"({line_list(tally.rows, tally.lines)})")
+    return column
 
 
 def parse_libs(value: str | None) -> list[str] | None:
@@ -164,7 +197,88 @@ def library_label(lib: libs.Library) -> str:
     return f"{lib.name} {lib.version}"
 
 
-def render_text(libraries, results: list[InputResult] | None, tz, tz_name) -> str:
+def group_lines(result: InputResult, tz, tz_name) -> list[str]:
+    """The groups and notes of a string that was read differently."""
+    out = []
+    for group in result.groups:
+        line = f"  {group.label}  {', '.join(group.libraries)}"
+        if group.kind:
+            line += f"  -- {group.kind_text}"
+        out.append(line)
+        if group.reading.rejected:
+            for name in group.libraries:
+                out.append(f"     {name}: {group.errors[name]}")
+        else:
+            out.append("     " + describe(group.reading, tz, tz_name))
+    for code in result.notes:
+        out.append(f"  note: {note_text(code, result.input)}")
+    return out
+
+
+def same_line(result: InputResult, tz, tz_name) -> str:
+    reading = result.groups[0].reading
+    return "     " + ("rejected by every parser" if reading.rejected else describe(reading, tz, tz_name))
+
+
+def count(number: int, noun: str) -> str:
+    return f"{number} {noun}{'' if number == 1 else 's'}"
+
+
+def line_list(rows: int, lines: list[int]) -> str:
+    text = ("line " if rows == 1 else "lines ") + ", ".join(map(str, lines))
+    return text + ", ..." if rows > LINES_SHOWN else text
+
+
+def shown(value: str) -> str:
+    """The value as is, or quoted and escaped if printing it would hide something."""
+    return value if value.isprintable() and value == value.strip() else repr(value)
+
+
+def mixed_order_text(spelling: Spelling) -> str:
+    (day_first, day_line), (month_first, month_line) = spelling.mixed_order
+    return (f"this column may mix day/month and month/day: the first number is over 12 in {shown(day_first)} "
+            f"(line {day_line}), the second in {shown(month_first)} (line {month_line})")
+
+
+def csv_lines(column: Column, spellings: list[Spelling], tz, tz_name) -> list[str]:
+    title = f"column {column.number}" if column.name is None else f"column {column.name!r}"
+    line = f"{title}: {count(column.rows, 'row')}, {count(len(column.values), 'distinct value')}, {column.blank_rows} blank"
+    if column.short_rows:
+        line += f" ({column.short_rows} in rows with too few columns)"
+    out = [line, ""]
+    for s in spellings:
+        if not s.outcomes:
+            continue
+        out.append(f"{'DIFF' if s.differ_rows else 'SAME'}  {shown(s.pattern)}  "
+                   f"{s.differ_rows} of {count(s.rows, 'row')} read differently")
+        for outcome in s.outcomes:
+            result = outcome.result
+            differ = result.status == "differ"
+            out.append(f"  {'DIFF' if differ else 'SAME'}  {count(outcome.rows, 'row')} "
+                       f"({line_list(outcome.rows, outcome.lines)}), for example {shown(result.input)}")
+            lines = group_lines(result, tz, tz_name) if differ else [same_line(result, tz, tz_name)]
+            out += ["  " + text for text in lines]
+        if s.skipped_values:
+            out.append(f"  not compared: {count(s.skipped_values, 'distinct value')} in {count(s.skipped_rows, 'row')}")
+        if s.mixed_order:
+            out.append(f"  hint: {mixed_order_text(s)}")
+        out.append("")
+    unread = [s for s in spellings if not s.outcomes]
+    if unread:
+        out += [f"not compared: {count(len(unread), 'more spelling')} in {count(sum(s.rows for s in unread), 'row')}, "
+                f"for example {shown(unread[0].example)} ({line_list(unread[0].rows, unread[0].lines)})"]
+        out += [f"  hint: {mixed_order_text(s)}" for s in unread if s.mixed_order]
+        out.append("")
+    out.append(f"{sum(s.differ_rows for s in spellings)} of {count(column.rows, 'row')} read differently.")
+    skipped = sum(s.skipped_values for s in spellings)
+    if skipped:
+        out.append(f"Only the first {VALUE_LIMIT} distinct values were compared: {count(skipped, 'distinct value')} "
+                   f"in {count(sum(s.skipped_rows for s in spellings), 'row')} skipped.")
+    return out
+
+
+def render_text(libraries, results: list[InputResult] | None, tz, tz_name,
+                column: Column | None = None, spellings: list[Spelling] | None = None) -> str:
     out = []
     head = f"date-twinread {__version__}"
     if tz_name:
@@ -178,28 +292,15 @@ def render_text(libraries, results: list[InputResult] | None, tz, tz_name) -> st
     if results is None:
         out.append(f"{len(ok)} parser(s) available; at least 2 are needed to compare.")
         return "\n".join(out) + "\n"
+    if column is not None:
+        return "\n".join(out + csv_lines(column, spellings, tz, tz_name)) + "\n"
     for result in results:
         if result.status == "same":
             out.append(f"SAME  {result.input}")
-            group = result.groups[0]
-            if group.reading.rejected:
-                out.append("     rejected by every parser")
-            else:
-                out.append("     " + describe(group.reading, tz, tz_name))
+            out.append(same_line(result, tz, tz_name))
         else:
             out.append(f"DIFF  {result.input}  {len(result.groups)} different readings")
-            for group in result.groups:
-                line = f"  {group.label}  {', '.join(group.libraries)}"
-                if group.kind:
-                    line += f"  -- {group.kind_text}"
-                out.append(line)
-                if group.reading.rejected:
-                    for name in group.libraries:
-                        out.append(f"     {name}: {group.errors[name]}")
-                else:
-                    out.append("     " + describe(group.reading, tz, tz_name))
-            for code in result.notes:
-                out.append(f"  note: {note_text(code, result.input)}")
+            out += group_lines(result, tz, tz_name)
         out.append("")
     differ = sum(r.status == "differ" for r in results)
     out.append(f"{differ} of {len(results)} inputs read differently.")
@@ -225,27 +326,61 @@ def reading_json(reading: Reading, tz) -> dict | None:
     return {"zone": reading.zone, "value": value, "in_tz": local.isoformat() if local else None}
 
 
-def render_json(libraries, results: list[InputResult] | None, strings, tz, tz_name, exit_code: int) -> str:
-    inputs = []
-    for result in results or []:
-        inputs.append(
+def result_json(result: InputResult, tz) -> dict:
+    return {
+        "input": result.input,
+        "status": result.status,
+        "notes": [{"code": c, "text": note_text(c, result.input)} for c in result.notes],
+        "groups": [
             {
-                "input": result.input,
-                "status": result.status,
-                "notes": [{"code": c, "text": note_text(c, result.input)} for c in result.notes],
-                "groups": [
-                    {
-                        "label": g.label,
-                        "libraries": g.libraries,
-                        "kind": g.kind,
-                        "kind_text": g.kind_text,
-                        "reading": reading_json(g.reading, tz),
-                        "errors": dict(g.errors),
-                    }
-                    for g in result.groups
+                "label": g.label,
+                "libraries": g.libraries,
+                "kind": g.kind,
+                "kind_text": g.kind_text,
+                "reading": reading_json(g.reading, tz),
+                "errors": dict(g.errors),
+            }
+            for g in result.groups
+        ],
+    }
+
+
+def csv_json(column: Column, spellings: list[Spelling], compared: bool, tz) -> dict:
+    """The csv block. Without a comparison, differ_rows is null: 0 would look like a result."""
+    skipped = sum(s.skipped_values for s in spellings)
+    return {
+        "column": column.name,
+        "column_number": column.number,
+        "rows": column.rows,
+        "distinct_values": len(column.values),
+        "blank_rows": column.blank_rows,
+        "short_rows": column.short_rows,
+        "skipped_values": skipped,
+        "skipped_rows": sum(s.skipped_rows for s in spellings),
+        "differ_rows": sum(s.differ_rows for s in spellings) if compared else None,
+        "groups": [
+            {
+                "pattern": s.pattern,
+                "example": s.example,
+                "rows": s.rows,
+                "distinct_values": s.distinct_values,
+                "lines": s.lines,
+                "differ_rows": s.differ_rows if compared else None,
+                "skipped_values": s.skipped_values,
+                "skipped_rows": s.skipped_rows,
+                "hints": [{"code": "mixed_order", "text": mixed_order_text(s)}] if s.mixed_order else [],
+                "outcomes": [
+                    {"rows": o.rows, "lines": o.lines, "example": result_json(o.result, tz)} for o in s.outcomes
                 ],
             }
-        )
+            for s in spellings
+        ],
+    }
+
+
+def render_json(libraries, results: list[InputResult] | None, strings, tz, tz_name, exit_code: int,
+                csv_block: dict | None = None) -> str:
+    inputs = [result_json(result, tz) for result in results or []]
     doc = {
         "tool": "date-twinread",
         "version": __version__,
@@ -261,6 +396,8 @@ def render_json(libraries, results: list[InputResult] | None, strings, tz, tz_na
             "exit_code": exit_code,
         },
     }
+    if csv_block is not None:
+        doc["csv"] = csv_block
     return json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
 
 
@@ -272,7 +409,8 @@ def run(argv=None) -> int:
     try:
         names = parse_libs(args.libs)
         tz = parse_tz(args.tz)
-        strings = list(args.strings)
+        column = read_csv(args)
+        strings = list(args.strings) if column is None else list(column.values)[:VALUE_LIMIT]
         if args.file is not None:
             strings += read_lines(args.file)
         if not strings and not args.install_js:
@@ -302,13 +440,20 @@ def run(argv=None) -> int:
         exit_code = EXIT_TOO_FEW
     elif any(r.status == "differ" for r in results):
         exit_code = EXIT_DIFFER
+    elif column is not None and len(column.values) > len(strings):
+        exit_code = EXIT_TOO_FEW  # some values were skipped, so agreement is not known
     else:
         exit_code = EXIT_SAME
 
+    spellings = None
+    if column is not None:
+        spellings = group_by_spelling(column, {r.input: r for r in results or []})
+
     if args.json:
-        output = render_json(libraries, results, strings, tz, args.tz, exit_code)
+        csv_block = None if column is None else csv_json(column, spellings, results is not None, tz)
+        output = render_json(libraries, results, strings, tz, args.tz, exit_code, csv_block)
     else:
-        output = render_text(libraries, results, tz, args.tz)
+        output = render_text(libraries, results, tz, args.tz, column, spellings)
     sys.stdout.write(output.encode("utf-8", "backslashreplace").decode("utf-8"))
 
     return exit_code

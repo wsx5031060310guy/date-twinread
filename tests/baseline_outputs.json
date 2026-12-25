@@ -1,0 +1,146 @@
+{
+ "strings_differ_text": {
+  "argv": [
+   "--libs",
+   "fromisoformat,dateutil,pandas",
+   "03/08/2026",
+   "2026-03-08T10:00:00Z"
+  ],
+  "stdin": "",
+  "exit_code": 1,
+  "stdout": "date-twinread {version}\nread by: fromisoformat (Python {python}), dateutil 4.0.0, pandas 3.1.2\nskipped: none\n\nDIFF  03/08/2026  2 different readings\n  A  dateutil, pandas\n     Sun 2026-03-08 00:00, no time zone\n  B  fromisoformat  -- rejects it\n     fromisoformat: Invalid isoformat string: '03/08/2026'\n  note: slash dates are ambiguous: month/day in the US, day/month in most other places\n\nSAME  2026-03-08T10:00:00Z\n     Sun 2026-03-08 10:00 UTC\n\n1 of 2 inputs read differently.\n"
+ },
+ "strings_differ_json": {
+  "argv": [
+   "--libs",
+   "fromisoformat,dateutil,pandas",
+   "03/08/2026",
+   "2026-03-08T10:00:00Z",
+   "--json"
+  ],
+  "stdin": "",
+  "exit_code": 1,
+  "stdout": "{\n  \"tool\": \"date-twinread\",\n  \"version\": \"{version}\",\n  \"tz\": null,\n  \"libraries\": [\n    {\n      \"name\": \"fromisoformat\",\n      \"status\": \"ok\",\n      \"version\": \"Python {python}\",\n      \"reason\": null\n    },\n    {\n      \"name\": \"dateutil\",\n      \"status\": \"ok\",\n      \"version\": \"4.0.0\",\n      \"reason\": null\n    },\n    {\n      \"name\": \"pandas\",\n      \"status\": \"ok\",\n      \"version\": \"3.1.2\",\n      \"reason\": null\n    }\n  ],\n  \"inputs\": [\n    {\n      \"input\": \"03/08/2026\",\n      \"status\": \"differ\",\n      \"notes\": [\n        {\n          \"code\": \"slash_date\",\n          \"text\": \"slash dates are ambiguous: month/day in the US, day/month in most other places\"\n        }\n      ],\n      \"groups\": [\n        {\n          \"label\": \"A\",\n          \"libraries\": [\n            \"dateutil\",\n            \"pandas\"\n          ],\n          \"kind\": null,\n          \"kind_text\": null,\n          \"reading\": {\n            \"zone\": \"none\",\n            \"value\": \"2026-03-08T00:00:00\",\n            \"in_tz\": null\n          },\n          \"errors\": {}\n        },\n        {\n          \"label\": \"B\",\n          \"libraries\": [\n            \"fromisoformat\"\n          ],\n          \"kind\": \"rejects\",\n          \"kind_text\": \"rejects it\",\n          \"reading\": null,\n          \"errors\": {\n            \"fromisoformat\": \"Invalid isoformat string: '03/08/2026'\"\n          }\n        }\n      ]\n    },\n    {\n      \"input\": \"2026-03-08T10:00:00Z\",\n      \"status\": \"same\",\n      \"notes\": [],\n      \"groups\": [\n        {\n          \"label\": \"A\",\n          \"libraries\": [\n            \"fromisoformat\",\n            \"dateutil\",\n            \"pandas\"\n          ],\n          \"kind\": null,\n          \"kind_text\": null,\n          \"reading\": {\n            \"zone\": \"fixed\",\n            \"value\": \"2026-03-08T10:00:00+00:00\",\n            \"in_tz\": null\n          },\n          \"errors\": {}\n        }\n      ]\n    }\n  ],\n  \"summary\": {\n    \"inputs\": 2,\n    \"differ\": 1,\n    \"exit_code\": 1\n  }\n}\n"
+ },
+ "strings_same_tz_text": {
+  "argv": [
+   "--libs",
+   "fromisoformat,dateutil,pandas",
+   "2026-03-08T10:00:00Z",
+   "2026-03-08T10:00:00+08:00",
+   "--tz",
+   "America/New_York"
+  ],
+  "stdin": "",
+  "exit_code": 0,
+  "stdout": "date-twinread {version}  UTC times also shown in America/New_York\nread by: fromisoformat (Python {python}), dateutil 4.0.0, pandas 3.1.2\nskipped: none\n\nSAME  2026-03-08T10:00:00Z\n     Sun 2026-03-08 10:00 UTC = Sun 2026-03-08 06:00-04:00 America/New_York\n\nSAME  2026-03-08T10:00:00+08:00\n     Sun 2026-03-08 02:00 UTC = Sat 2026-03-07 21:00-05:00 America/New_York\n\n0 of 2 inputs read differently.\n"
+ },
+ "strings_same_tz_json": {
+  "argv": [
+   "--libs",
+   "fromisoformat,dateutil,pandas",
+   "2026-03-08T10:00:00Z",
+   "2026-03-08T10:00:00+08:00",
+   "--tz",
+   "America/New_York",
+   "--json"
+  ],
+  "stdin": "",
+  "exit_code": 0,
+  "stdout": "{\n  \"tool\": \"date-twinread\",\n  \"version\": \"{version}\",\n  \"tz\": \"America/New_York\",\n  \"libraries\": [\n    {\n      \"name\": \"fromisoformat\",\n      \"status\": \"ok\",\n      \"version\": \"Python {python}\",\n      \"reason\": null\n    },\n    {\n      \"name\": \"dateutil\",\n      \"status\": \"ok\",\n      \"version\": \"4.0.0\",\n      \"reason\": null\n    },\n    {\n      \"name\": \"pandas\",\n      \"status\": \"ok\",\n      \"version\": \"3.1.2\",\n      \"reason\": null\n    }\n  ],\n  \"inputs\": [\n    {\n      \"input\": \"2026-03-08T10:00:00Z\",\n      \"status\": \"same\",\n      \"notes\": [],\n      \"groups\": [\n        {\n          \"label\": \"A\",\n          \"libraries\": [\n            \"fromisoformat\",\n            \"dateutil\",\n            \"pandas\"\n          ],\n          \"kind\": null,\n          \"kind_text\": null,\n          \"reading\": {\n            \"zone\": \"fixed\",\n            \"value\": \"2026-03-08T10:00:00+00:00\",\n            \"in_tz\": \"2026-03-08T06:00:00-04:00\"\n          },\n          \"errors\": {}\n        }\n      ]\n    },\n    {\n      \"input\": \"2026-03-08T10:00:00+08:00\",\n      \"status\": \"same\",\n      \"notes\": [],\n      \"groups\": [\n        {\n          \"label\": \"A\",\n          \"libraries\": [\n            \"fromisoformat\",\n            \"dateutil\",\n            \"pandas\"\n          ],\n          \"kind\": null,\n          \"kind_text\": null,\n          \"reading\": {\n            \"zone\": \"fixed\",\n            \"value\": \"2026-03-08T02:00:00+00:00\",\n            \"in_tz\": \"2026-03-07T21:00:00-05:00\"\n          },\n          \"errors\": {}\n        }\n      ]\n    }\n  ],\n  \"summary\": {\n    \"inputs\": 2,\n    \"differ\": 0,\n    \"exit_code\": 0\n  }\n}\n"
+ },
+ "strings_rejected_text": {
+  "argv": [
+   "--libs",
+   "fromisoformat,dateutil,pandas",
+   "not a date",
+   "2026-03-08T10:00:00 UTC"
+  ],
+  "stdin": "",
+  "exit_code": 1,
+  "stdout": "date-twinread {version}\nread by: fromisoformat (Python {python}), dateutil 4.0.0, pandas 3.1.2\nskipped: none\n\nSAME  not a date\n     rejected by every parser\n\nDIFF  2026-03-08T10:00:00 UTC  2 different readings\n  A  dateutil, pandas\n     Sun 2026-03-08 10:00 UTC\n  B  fromisoformat  -- rejects it\n     fromisoformat: Invalid isoformat string: '2026-03-08T10:00:00 UTC'\n\n1 of 2 inputs read differently.\n"
+ },
+ "strings_rejected_json": {
+  "argv": [
+   "--libs",
+   "fromisoformat,dateutil,pandas",
+   "not a date",
+   "2026-03-08T10:00:00 UTC",
+   "--json"
+  ],
+  "stdin": "",
+  "exit_code": 1,
+  "stdout": "{\n  \"tool\": \"date-twinread\",\n  \"version\": \"{version}\",\n  \"tz\": null,\n  \"libraries\": [\n    {\n      \"name\": \"fromisoformat\",\n      \"status\": \"ok\",\n      \"version\": \"Python {python}\",\n      \"reason\": null\n    },\n    {\n      \"name\": \"dateutil\",\n      \"status\": \"ok\",\n      \"version\": \"4.0.0\",\n      \"reason\": null\n    },\n    {\n      \"name\": \"pandas\",\n      \"status\": \"ok\",\n      \"version\": \"3.1.2\",\n      \"reason\": null\n    }\n  ],\n  \"inputs\": [\n    {\n      \"input\": \"not a date\",\n      \"status\": \"same\",\n      \"notes\": [],\n      \"groups\": [\n        {\n          \"label\": \"A\",\n          \"libraries\": [\n            \"fromisoformat\",\n            \"dateutil\",\n            \"pandas\"\n          ],\n          \"kind\": null,\n          \"kind_text\": null,\n          \"reading\": null,\n          \"errors\": {\n            \"fromisoformat\": \"Invalid isoformat string: 'not a date'\",\n            \"dateutil\": \"Unknown string format: not a date\",\n            \"pandas\": \"Unknown datetime string format, unable to parse: not a date\"\n          }\n        }\n      ]\n    },\n    {\n      \"input\": \"2026-03-08T10:00:00 UTC\",\n      \"status\": \"differ\",\n      \"notes\": [],\n      \"groups\": [\n        {\n          \"label\": \"A\",\n          \"libraries\": [\n            \"dateutil\",\n            \"pandas\"\n          ],\n          \"kind\": null,\n          \"kind_text\": null,\n          \"reading\": {\n            \"zone\": \"fixed\",\n            \"value\": \"2026-03-08T10:00:00+00:00\",\n            \"in_tz\": null\n          },\n          \"errors\": {}\n        },\n        {\n          \"label\": \"B\",\n          \"libraries\": [\n            \"fromisoformat\"\n          ],\n          \"kind\": \"rejects\",\n          \"kind_text\": \"rejects it\",\n          \"reading\": null,\n          \"errors\": {\n            \"fromisoformat\": \"Invalid isoformat string: '2026-03-08T10:00:00 UTC'\"\n          }\n        }\n      ]\n    }\n  ],\n  \"summary\": {\n    \"inputs\": 2,\n    \"differ\": 1,\n    \"exit_code\": 1\n  }\n}\n"
+ },
+ "file_header_and_dates_text": {
+  "argv": [
+   "--libs",
+   "fromisoformat,dateutil,pandas",
+   "--file",
+   "-"
+  ],
+  "stdin": "id,created_at\n1,2026-03-08\n2,03/08/2026\n",
+  "exit_code": 0,
+  "stdout": "date-twinread {version}\nread by: fromisoformat (Python {python}), dateutil 4.0.0, pandas 3.1.2\nskipped: none\n\nSAME  id,created_at\n     rejected by every parser\n\nSAME  1,2026-03-08\n     rejected by every parser\n\nSAME  2,03/08/2026\n     rejected by every parser\n\n0 of 3 inputs read differently.\n"
+ },
+ "file_header_and_dates_json": {
+  "argv": [
+   "--libs",
+   "fromisoformat,dateutil,pandas",
+   "--file",
+   "-",
+   "--json"
+  ],
+  "stdin": "id,created_at\n1,2026-03-08\n2,03/08/2026\n",
+  "exit_code": 0,
+  "stdout": "{\n  \"tool\": \"date-twinread\",\n  \"version\": \"{version}\",\n  \"tz\": null,\n  \"libraries\": [\n    {\n      \"name\": \"fromisoformat\",\n      \"status\": \"ok\",\n      \"version\": \"Python {python}\",\n      \"reason\": null\n    },\n    {\n      \"name\": \"dateutil\",\n      \"status\": \"ok\",\n      \"version\": \"4.0.0\",\n      \"reason\": null\n    },\n    {\n      \"name\": \"pandas\",\n      \"status\": \"ok\",\n      \"version\": \"3.1.2\",\n      \"reason\": null\n    }\n  ],\n  \"inputs\": [\n    {\n      \"input\": \"id,created_at\",\n      \"status\": \"same\",\n      \"notes\": [],\n      \"groups\": [\n        {\n          \"label\": \"A\",\n          \"libraries\": [\n            \"fromisoformat\",\n            \"dateutil\",\n            \"pandas\"\n          ],\n          \"kind\": null,\n          \"kind_text\": null,\n          \"reading\": null,\n          \"errors\": {\n            \"fromisoformat\": \"Invalid isoformat string: 'id,created_at'\",\n            \"dateutil\": \"Unknown string format: id,created_at\",\n            \"pandas\": \"Unknown datetime string format, unable to parse: id,created_at\"\n          }\n        }\n      ]\n    },\n    {\n      \"input\": \"1,2026-03-08\",\n      \"status\": \"same\",\n      \"notes\": [],\n      \"groups\": [\n        {\n          \"label\": \"A\",\n          \"libraries\": [\n            \"fromisoformat\",\n            \"dateutil\",\n            \"pandas\"\n          ],\n          \"kind\": null,\n          \"kind_text\": null,\n          \"reading\": null,\n          \"errors\": {\n            \"fromisoformat\": \"Invalid isoformat string: '1,2026-03-08'\",\n            \"dateutil\": \"Unknown string format: 1,2026-03-08\",\n            \"pandas\": \"Unknown datetime string format, unable to parse: 1,2026-03-08\"\n          }\n        }\n      ]\n    },\n    {\n      \"input\": \"2,03/08/2026\",\n      \"status\": \"same\",\n      \"notes\": [],\n      \"groups\": [\n        {\n          \"label\": \"A\",\n          \"libraries\": [\n            \"fromisoformat\",\n            \"dateutil\",\n            \"pandas\"\n          ],\n          \"kind\": null,\n          \"kind_text\": null,\n          \"reading\": null,\n          \"errors\": {\n            \"fromisoformat\": \"Invalid isoformat string: '2,03/08/2026'\",\n            \"dateutil\": \"Unknown string format: 2,03/08/2026\",\n            \"pandas\": \"Unknown datetime string format, unable to parse: 2,03/08/2026\"\n          }\n        }\n      ]\n    }\n  ],\n  \"summary\": {\n    \"inputs\": 3,\n    \"differ\": 0,\n    \"exit_code\": 0\n  }\n}\n"
+ },
+ "file_after_string_text": {
+  "argv": [
+   "--libs",
+   "fromisoformat,dateutil,pandas",
+   "2026-03-08",
+   "--file",
+   "-"
+  ],
+  "stdin": "﻿2026-03-08\r\n\r\n 2026-03-08\r\n25/08/2026",
+  "exit_code": 1,
+  "stdout": "date-twinread {version}\nread by: fromisoformat (Python {python}), dateutil 4.0.0, pandas 3.1.2\nskipped: none\n\nSAME  2026-03-08\n     Sun 2026-03-08 00:00, no time zone\n\nSAME  2026-03-08\n     Sun 2026-03-08 00:00, no time zone\n\nDIFF   2026-03-08  2 different readings\n  A  dateutil, pandas\n     Sun 2026-03-08 00:00, no time zone\n  B  fromisoformat  -- rejects it\n     fromisoformat: Invalid isoformat string: ' 2026-03-08'\n\nDIFF  25/08/2026  2 different readings\n  A  dateutil, pandas\n     Tue 2026-08-25 00:00, no time zone\n  B  fromisoformat  -- rejects it\n     fromisoformat: Invalid isoformat string: '25/08/2026'\n  note: the first number is over 12, so only day/month works: some parsers read it that way, others expect month/day and reject it\n\n2 of 4 inputs read differently.\n"
+ },
+ "file_after_string_json": {
+  "argv": [
+   "--libs",
+   "fromisoformat,dateutil,pandas",
+   "2026-03-08",
+   "--file",
+   "-",
+   "--json"
+  ],
+  "stdin": "﻿2026-03-08\r\n\r\n 2026-03-08\r\n25/08/2026",
+  "exit_code": 1,
+  "stdout": "{\n  \"tool\": \"date-twinread\",\n  \"version\": \"{version}\",\n  \"tz\": null,\n  \"libraries\": [\n    {\n      \"name\": \"fromisoformat\",\n      \"status\": \"ok\",\n      \"version\": \"Python {python}\",\n      \"reason\": null\n    },\n    {\n      \"name\": \"dateutil\",\n      \"status\": \"ok\",\n      \"version\": \"4.0.0\",\n      \"reason\": null\n    },\n    {\n      \"name\": \"pandas\",\n      \"status\": \"ok\",\n      \"version\": \"3.1.2\",\n      \"reason\": null\n    }\n  ],\n  \"inputs\": [\n    {\n      \"input\": \"2026-03-08\",\n      \"status\": \"same\",\n      \"notes\": [],\n      \"groups\": [\n        {\n          \"label\": \"A\",\n          \"libraries\": [\n            \"fromisoformat\",\n            \"dateutil\",\n            \"pandas\"\n          ],\n          \"kind\": null,\n          \"kind_text\": null,\n          \"reading\": {\n            \"zone\": \"none\",\n            \"value\": \"2026-03-08T00:00:00\",\n            \"in_tz\": null\n          },\n          \"errors\": {}\n        }\n      ]\n    },\n    {\n      \"input\": \"2026-03-08\",\n      \"status\": \"same\",\n      \"notes\": [],\n      \"groups\": [\n        {\n          \"label\": \"A\",\n          \"libraries\": [\n            \"fromisoformat\",\n            \"dateutil\",\n            \"pandas\"\n          ],\n          \"kind\": null,\n          \"kind_text\": null,\n          \"reading\": {\n            \"zone\": \"none\",\n            \"value\": \"2026-03-08T00:00:00\",\n            \"in_tz\": null\n          },\n          \"errors\": {}\n        }\n      ]\n    },\n    {\n      \"input\": \" 2026-03-08\",\n      \"status\": \"differ\",\n      \"notes\": [],\n      \"groups\": [\n        {\n          \"label\": \"A\",\n          \"libraries\": [\n            \"dateutil\",\n            \"pandas\"\n          ],\n          \"kind\": null,\n          \"kind_text\": null,\n          \"reading\": {\n            \"zone\": \"none\",\n            \"value\": \"2026-03-08T00:00:00\",\n            \"in_tz\": null\n          },\n          \"errors\": {}\n        },\n        {\n          \"label\": \"B\",\n          \"libraries\": [\n            \"fromisoformat\"\n          ],\n          \"kind\": \"rejects\",\n          \"kind_text\": \"rejects it\",\n          \"reading\": null,\n          \"errors\": {\n            \"fromisoformat\": \"Invalid isoformat string: ' 2026-03-08'\"\n          }\n        }\n      ]\n    },\n    {\n      \"input\": \"25/08/2026\",\n      \"status\": \"differ\",\n      \"notes\": [\n        {\n          \"code\": \"day_first_date\",\n          \"text\": \"the first number is over 12, so only day/month works: some parsers read it that way, others expect month/day and reject it\"\n        }\n      ],\n      \"groups\": [\n        {\n          \"label\": \"A\",\n          \"libraries\": [\n            \"dateutil\",\n            \"pandas\"\n          ],\n          \"kind\": null,\n          \"kind_text\": null,\n          \"reading\": {\n            \"zone\": \"none\",\n            \"value\": \"2026-08-25T00:00:00\",\n            \"in_tz\": null\n          },\n          \"errors\": {}\n        },\n        {\n          \"label\": \"B\",\n          \"libraries\": [\n            \"fromisoformat\"\n          ],\n          \"kind\": \"rejects\",\n          \"kind_text\": \"rejects it\",\n          \"reading\": null,\n          \"errors\": {\n            \"fromisoformat\": \"Invalid isoformat string: '25/08/2026'\"\n          }\n        }\n      ]\n    }\n  ],\n  \"summary\": {\n    \"inputs\": 4,\n    \"differ\": 2,\n    \"exit_code\": 1\n  }\n}\n"
+ },
+ "file_same_text": {
+  "argv": [
+   "--libs",
+   "fromisoformat,dateutil,pandas",
+   "--file",
+   "-"
+  ],
+  "stdin": "2026-03-08T10:00:00Z\n2026-03-08 10:00\n",
+  "exit_code": 0,
+  "stdout": "date-twinread {version}\nread by: fromisoformat (Python {python}), dateutil 4.0.0, pandas 3.1.2\nskipped: none\n\nSAME  2026-03-08T10:00:00Z\n     Sun 2026-03-08 10:00 UTC\n\nSAME  2026-03-08 10:00\n     Sun 2026-03-08 10:00, no time zone\n\n0 of 2 inputs read differently.\n"
+ },
+ "file_same_json": {
+  "argv": [
+   "--libs",
+   "fromisoformat,dateutil,pandas",
+   "--file",
+   "-",
+   "--json"
+  ],
+  "stdin": "2026-03-08T10:00:00Z\n2026-03-08 10:00\n",
+  "exit_code": 0,
+  "stdout": "{\n  \"tool\": \"date-twinread\",\n  \"version\": \"{version}\",\n  \"tz\": null,\n  \"libraries\": [\n    {\n      \"name\": \"fromisoformat\",\n      \"status\": \"ok\",\n      \"version\": \"Python {python}\",\n      \"reason\": null\n    },\n    {\n      \"name\": \"dateutil\",\n      \"status\": \"ok\",\n      \"version\": \"4.0.0\",\n      \"reason\": null\n    },\n    {\n      \"name\": \"pandas\",\n      \"status\": \"ok\",\n      \"version\": \"3.1.2\",\n      \"reason\": null\n    }\n  ],\n  \"inputs\": [\n    {\n      \"input\": \"2026-03-08T10:00:00Z\",\n      \"status\": \"same\",\n      \"notes\": [],\n      \"groups\": [\n        {\n          \"label\": \"A\",\n          \"libraries\": [\n            \"fromisoformat\",\n            \"dateutil\",\n            \"pandas\"\n          ],\n          \"kind\": null,\n          \"kind_text\": null,\n          \"reading\": {\n            \"zone\": \"fixed\",\n            \"value\": \"2026-03-08T10:00:00+00:00\",\n            \"in_tz\": null\n          },\n          \"errors\": {}\n        }\n      ]\n    },\n    {\n      \"input\": \"2026-03-08 10:00\",\n      \"status\": \"same\",\n      \"notes\": [],\n      \"groups\": [\n        {\n          \"label\": \"A\",\n          \"libraries\": [\n            \"fromisoformat\",\n            \"dateutil\",\n            \"pandas\"\n          ],\n          \"kind\": null,\n          \"kind_text\": null,\n          \"reading\": {\n            \"zone\": \"none\",\n            \"value\": \"2026-03-08T10:00:00\",\n            \"in_tz\": null\n          },\n          \"errors\": {}\n        }\n      ]\n    }\n  ],\n  \"summary\": {\n    \"inputs\": 2,\n    \"differ\": 0,\n    \"exit_code\": 0\n  }\n}\n"
+ }
+}
