@@ -51,7 +51,17 @@ def codes(s):
         ("+010000-060", ["ordinal_date", "expanded_year"]),
         ("+010000060T00Z", ["ordinal_date", "expanded_year"]),
         ("+010001-366", ["ordinal_date", "nonexistent_date", "expanded_year"]),
+        # year 0 is not an expanded year
+        ("0000060", ["ordinal_date", "year_zero"]),
+        ("0000-060", ["ordinal_date", "year_zero"]),
+        ("0000060T00Z", ["ordinal_date", "year_zero"]),
+        ("+000000060T00Z", ["ordinal_date", "year_zero"]),
+        ("-000000060T00Z", ["ordinal_date", "year_zero"]),
+        ("+000000-060", ["ordinal_date", "year_zero"]),
+        ("+000001060T00Z", ["ordinal_date", "expanded_year"]),
         # not an ordinal date
+        ("0000000", []),
+        ("+000000060", []),
         ("1234567", []),
         ("2026000", []),
         ("2026-06", []),
@@ -111,6 +121,14 @@ def test_rfc_2822_weekday_and_nonexistent_date_notes(s, expected):
         ("Sun Mar  8 10:00:00 CST 2026", ["ambiguous_zone"]),
         # an offset settles it, and other words are not these abbreviations
         ("Sun, 08 Mar 2026 10:00:00 -0600 (CST)", []),
+        ("2026-03-08T10:00:00-06:00 CST", []),
+        ("2026-03-08 10:00:00 +05:30 IST", []),
+        ("2026-03-08 10:00:00 GMT+5:30 IST", []),
+        ("2026-03-08 10:00:00 -06:00:00 CST", []),
+        ("2026-03-08 10:00:00 -6:00:00 CST", []),
+        ("2026-03-08 10:00:00 -0600 CST", []),
+        # not an offset, although a hyphen and a colon come before the time
+        ("2026-03-08:10:00:00 CST", ["ambiguous_zone"]),
         ("2026-03-08 10:00 CSTX", ["no_offset"]),
         ("2026-03-08 10:00 EST", ["no_offset"]),
         ("2026-03-08 10:00 GMT", []),

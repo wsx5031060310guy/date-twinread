@@ -180,8 +180,9 @@ _OFFSET_AFTER_TIME = re.compile(
     r"\d{1,2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?\s*(?:[AP]M\s*)?"
     r"(?:(?:Z|UTC|GMT)\b|(?:(?:UTC|GMT)\s*)?[+-]\d{1,2}(?::?\d{2}(?::?\d{2})?)?(?![\d/-]))",
     re.ASCII | re.IGNORECASE)
-# CST or IST directly after a clock time, unless an offset follows it
+# CST or IST directly after a clock time, unless an offset follows it; not after the "06:00" or "06:00:00" of an offset
 _AMBIGUOUS_ZONE = re.compile(
+    r"(?<![+-])(?<![+-]\d)(?<![+-]\d:)(?<![+-]\d:\d)(?<![+-]\d\d:)(?<![+-]\d\d:\d)"
     r"\d{1,2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?\s*(?:[AP]M\s*)?" rf"({'|'.join(ZONE_MEANINGS)})\b(?!\s*[+-]\d)",
     re.ASCII | re.IGNORECASE)
 _YMD = re.compile(r"([+-]?\d{5,6}|\d{4})([-/.])(\d{1,2})\2(\d{1,2})", re.ASCII)
@@ -206,7 +207,10 @@ _LEAP_SECOND = re.compile(
 # negative: before 1970. Parsers take the shorter ones for a year or a month, and nearly always reject the longer ones
 _UNIX_TIMESTAMP = re.compile(r"\d{10}|\d{13}|-[1-9]\d{0,8}", re.ASCII)
 _EARLY_YEAR = re.compile(r"(00\d{2})(?:[-/.]\d|\d{3,4}(?!\d))", re.ASCII)
-_YEAR_ZERO = re.compile(r"(?:0000|[+-]000000)(?:[-/.]\d|-?W\d{2}|\d{4}(?!\d))", re.ASCII)
+# a compact ordinal date with an expanded year only before a time, as in _ORDINAL and _EXPANDED_YEAR
+_YEAR_ZERO = re.compile(
+    r"(?:0000|[+-]000000)(?:[-/.]\d|-?W\d{2}|\d{4}(?!\d))"
+    rf"|0000{_ORDINAL_DAY}(?!\d)|[+-]000000\d{{3}}[Tt ]", re.ASCII)
 # a year with more than four digits: +010000-01-01, +010000W011, +0100000101T00, and 10000-01-01, which is not ISO 8601
 _EXPANDED_YEAR = re.compile(
     r"[+-]?\d{5,6}-\d{1,2}-\d{1,2}(?!\d)|[+-]\d{6}(?:-\d{2,3}(?!\d)|-?W\d{2}|\d{3,4}[Tt ])", re.ASCII)
