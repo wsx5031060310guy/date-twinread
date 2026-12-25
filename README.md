@@ -94,19 +94,91 @@ If the current project already has `dayjs`, `luxon` and `date-fns` in `node_modu
 
 ```
 date-twinread [STRING ...] [--file PATH] [--tz NAME] [--libs LIST] [--json] [--install-js] [--version] [-h]
+date-twinread --csv PATH --column NAME [--no-header] [--delimiter CHAR] [--tz NAME] [--libs LIST] [--json] [--install-js]
 ```
 
-Supply one or more strings, or a nonempty `--file`. `--install-js` can run by itself. A time without a date in HH:MM form, such as `10:30`, is a usage error (exit code 3). This check does not cover other time-like forms such as `10.30`.
+Supply one or more strings, a nonempty `--file`, or `--csv` with `--column`. `--install-js` can run by itself. A time without a date in HH:MM form, such as `10:30`, is a usage error (exit code 3). This check does not cover other time-like forms such as `10.30`.
 
 | Option | Meaning |
 |---|---|
 | `--file PATH` | One string per line; `-` reads stdin. Only the line ending (`\n`, `\r\n` or `\r`) is removed, other whitespace is kept. Empty lines are skipped. Can be combined with positional strings (those come first). |
+| `--csv PATH` | Check one column of a CSV file; `-` reads stdin. Cannot be combined with strings or `--file`. See [Check a CSV column](#check-a-csv-column). |
+| `--column NAME` | The column's name in the header line, matched exactly. With `--no-header`, its number, counted from 1. |
+| `--no-header` | The first line of the CSV file is data. |
+| `--delimiter CHAR` | The CSV field separator: one character, or the word `tab`. The default is a comma. |
 | `--tz NAME` | An IANA time zone name. Display only: readings that are a fixed moment are also shown in this zone. |
 | `--libs LIST` | Case-sensitive, comma-separated list of parsers to run: `fromisoformat,dateutil,pandas,Date,dayjs,luxon,date-fns`. `Date` has a capital D; spaces after commas are accepted. |
 | `--json` | Print a JSON report instead of text. `summary.exit_code` records the command's exit code. |
 | `--install-js` | Install the Node libraries into the cache folder (see below). |
 | `--version` | Print the package version and exit. |
 | `-h`, `--help` | Show the command help and exit. |
+
+### Check a CSV column
+
+`--csv` needs a version newer than 0.2.2. (`--file` treats every line as one date string, so it does not read a CSV file's columns.) For this `orders.csv`:
+
+```
+id,created_at
+1,2026-03-08T10:00:00Z
+2,03/08/2026
+3,25/08/2026
+4,08/25/2026
+5,
+6,04/08/2026
+```
+
+a real run gives (exit code 1):
+
+```
+$ date-twinread --csv orders.csv --column created_at --libs dateutil,Date
+date-twinread 0.2.2
+read by: dateutil 4.0.0, Date (Node 26.14.0)
+skipped: none
+
+column 'created_at': 6 rows, 5 distinct values, 1 blank
+
+DIFF  99/99/9999  4 of 4 rows read differently
+  DIFF  2 rows (lines 3, 7), for example 03/08/2026
+    A  dateutil
+       Sun 2026-03-08 00:00, no time zone
+    B  Date  -- same clock time, different time zone
+       Sun 2026-03-08 00:00, machine local time
+    note: slash dates are ambiguous: month/day in the US, day/month in most other places
+  DIFF  1 row (line 4), for example 25/08/2026
+    A  dateutil
+       Tue 2026-08-25 00:00, no time zone
+    B  Date  -- rejects it
+       Date: Invalid Date
+    note: the first number is over 12, so only day/month works: some parsers read it that way, others expect month/day and reject it
+  DIFF  1 row (line 5), for example 08/25/2026
+    A  dateutil
+       Tue 2026-08-25 00:00, no time zone
+    B  Date  -- same clock time, different time zone
+       Tue 2026-08-25 00:00, machine local time
+  hint: this column may mix day/month and month/day: the first number is over 12 in 25/08/2026 (line 4), the second in 08/25/2026 (line 5)
+
+SAME  9999-99-99A99:99:99A  0 of 1 row read differently
+  SAME  1 row (line 2), for example 2026-03-08T10:00:00Z
+       Sun 2026-03-08 10:00 UTC
+
+4 of 6 rows read differently.
+```
+
+- Each distinct value is compared once, and the results are summed up by spelling: every digit is shown as `9` and every English letter as `A`. Values of one spelling can be read differently, so each way the parsers split gets its own entry, with its row count, an example and its first 5 line numbers.
+- Line numbers are lines of the file, header included. A record that spans several lines is reported on its first one.
+- The hint appears when one spelling has both a value whose first number can only be the day and a value whose second number can only be the day. It does not say which order is right. Because it looks at one spelling at a time, it misses dates without leading zeros: `25/8/2026` and `8/25/2026` are two spellings.
+- Blank values, and rows too short to have the column, are counted but not compared. Empty lines are not rows.
+- Only the first 2,000 distinct values are compared. The report says how many were skipped, and the exit code is then 1 or 2, never 0.
+- The file must be UTF-8. An unknown or repeated column name, a column with no values, a time without a date, or broken quoting is an error (exit code 3).
+
+Without a header line, give the column's number; `tab` is the separator of a TSV file. `-` reads from a pipe:
+
+```
+date-twinread --csv orders.tsv --no-header --column 2 --delimiter tab --libs dateutil,Date
+cat orders.csv | date-twinread --csv - --column created_at --libs dateutil,Date
+```
+
+With `--json`, `inputs` holds the distinct values that were compared, `summary` counts those values, and an extra `csv` block counts rows: `rows`, `distinct_values`, `blank_rows`, `short_rows`, `skipped_values`, `skipped_rows`, `differ_rows` and `groups` (one per spelling).
 
 ### Readings
 
@@ -129,8 +201,8 @@ The header lists the version of every parser that ran, because a new release can
 |---|---|
 | 0 | At least 2 parsers ran and every string was read the same way (rejected by all counts as the same) |
 | 1 | At least 2 parsers ran and at least one string was read differently |
-| 2 | Fewer than 2 parsers available, nothing to compare |
-| 3 | Usage error: no strings, time without a date, unreadable `--file`, unknown time zone, unknown name in `--libs`, or `--install-js` failed |
+| 2 | No conclusion: fewer than 2 parsers available, or `--csv` found no difference but skipped some values |
+| 3 | Usage error: no strings, time without a date, unreadable `--file`, unknown time zone, unknown name in `--libs`, a `--csv` column that cannot be read, or `--install-js` failed |
 
 Exit code 0 only means the parsers that actually ran agreed. Check the `skipped:` line before relying on it in CI: without Node.js, the four JavaScript parsers are skipped, so `2026-03-08` can report `SAME` with only the three Python parsers.
 

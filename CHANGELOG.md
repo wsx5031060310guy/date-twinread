@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `--csv PATH --column NAME` checks one column of a CSV file, with `--no-header` (then `--column` is a number) and `--delimiter`. Each distinct value is compared once; the report sums up rows by spelling (`99/99/9999`), gives the line numbers of the rows that are read differently, and hints when a column may mix day/month and month/day. At most 2,000 distinct values are compared; if some are skipped and no difference was found, the exit code is 2. `--json` adds a `csv` block. Needs a version newer than 0.2.2.
 - New note `unix_timestamp` for strings of 10 or 13 digits: no parser reads them as a timestamp (`dayjs` reads `1772964000` as a date in 1780). The note shows the moment the digits stand for.
 - The `unix_timestamp` note also covers negative timestamps (before 1970) of up to 9 digits: `Date` and `dayjs` read `-86400` as the year 86400. It shows the moment in both seconds and milliseconds, because the number of digits does not tell them apart.
 - New note `early_year` when a parser moves a year from 0000 to 0099 into the 1900s or 2000s: `dayjs` reads `0001-01-01` as 1901-01-01.
