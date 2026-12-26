@@ -11,9 +11,9 @@ from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
 from . import __version__, libs
-from .compare import LIBRARIES, InputResult, Reading, compare, note_text
-from .csv_input import (LINES_SHOWN, ORDER_CLASSES, VALUE_LIMIT, Column, ColumnOrder, CsvError, Spelling,
-                        find_column_order, group_by_spelling, parse_delimiter, read_column)
+from .compare import LIBRARIES, NOTE_TEXT, InputResult, Reading, compare, note_text
+from .csv_input import (LINES_SHOWN, ORDER_CLASSES, VALUE_LIMIT, Column, ColumnOrder, CsvError, RocYears,
+                        Spelling, find_column_order, find_roc_years, group_by_spelling, parse_delimiter, read_column)
 
 EXIT_SAME, EXIT_DIFFER, EXIT_TOO_FEW, EXIT_USAGE = 0, 1, 2, 3
 WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
@@ -199,7 +199,7 @@ def library_label(lib: libs.Library) -> str:
 
 
 def group_lines(result: InputResult, tz, tz_name) -> list[str]:
-    """The groups and notes of a string that was read differently."""
+    """The groups of a string that was read differently."""
     out = []
     for group in result.groups:
         line = f"  {group.label}  {', '.join(group.libraries)}"
@@ -211,9 +211,11 @@ def group_lines(result: InputResult, tz, tz_name) -> list[str]:
                 out.append(f"     {name}: {group.errors[name]}")
         else:
             out.append("     " + describe(group.reading, tz, tz_name))
-    for code in result.notes:
-        out.append(f"  note: {note_text(code, result.input)}")
     return out
+
+
+def note_lines(result: InputResult, hidden: str | None = None) -> list[str]:
+    return [f"  note: {note_text(code, result.input)}" for code in result.notes if code != hidden]
 
 
 def same_line(result: InputResult, tz, tz_name) -> str:
@@ -286,12 +288,41 @@ def order_lines(order: ColumnOrder | None) -> list[str]:
     return out + [""]
 
 
-def csv_lines(column: Column, spellings: list[Spelling], order: ColumnOrder | None, tz, tz_name) -> list[str]:
+def roc_lines(roc: RocYears | None) -> list[str]:
+    """The dates of the whole column that may have ROC years, or nothing without any."""
+    if roc is None:
+        return []
+    heading = {"all": "every value looks like one", "most": "most values look like one",
+               "some": "only some values look like one, not the column as a whole"}[roc.status]
+    out = [f"possible ROC years: {heading} ({roc.found.rows} of {count(roc.column_rows, 'row')}, "
+           f"{line_list(roc.found.rows, roc.found.lines)})", f"  {NOTE_TEXT['roc_year']}"]
+    for e in roc.examples:
+        out.append(f"  {shown(e.input)} (line {e.line}) would be {e.gregorian}"
+                   + ("" if e.exists else ", which does not exist"))
+    if roc.nonexistent.rows:
+        e = roc.nonexistent_example
+        out.append(f"  not a real date after conversion: {count(roc.nonexistent.rows, 'row')} "
+                   f"({line_list(roc.nonexistent.rows, roc.nonexistent.lines)}), "
+                   f"for example {shown(e.input)}: there is no {e.gregorian}")
+    if roc.four_digit.rows:
+        out.append(f"  WARNING, the column also has four-digit years: {count(roc.four_digit.rows, 'row')} "
+                   f"({line_list(roc.four_digit.rows, roc.four_digit.lines)}), "
+                   f"for example {shown(roc.four_digit_example)}; do not add 1911 to these")
+    if roc.other.rows:
+        out.append(f"  written another way: {count(roc.other.rows, 'row')} "
+                   f"({line_list(roc.other.rows, roc.other.lines)})")
+    if roc.python:
+        out += ["  Python code to convert them; it raises ValueError for anything else:", "", *roc.python.splitlines()]
+    return out + [""]
+
+
+def csv_lines(column: Column, spellings: list[Spelling], order: ColumnOrder | None, roc: RocYears | None,
+              tz, tz_name) -> list[str]:
     title = f"column {column.number}" if column.name is None else f"column {column.name!r}"
     line = f"{title}: {count(column.rows, 'row')}, {count(len(column.values), 'distinct value')}, {column.blank_rows} blank"
     if column.short_rows:
         line += f" ({column.short_rows} in rows with too few columns)"
-    out = [line, "", *order_lines(order)]
+    out = [line, "", *order_lines(order), *roc_lines(roc)]
     for s in spellings:
         if not s.outcomes:
             continue
@@ -303,6 +334,7 @@ def csv_lines(column: Column, spellings: list[Spelling], order: ColumnOrder | No
             out.append(f"  {'DIFF' if differ else 'SAME'}  {count(outcome.rows, 'row')} "
                        f"({line_list(outcome.rows, outcome.lines)}), for example {shown(result.input)}")
             lines = group_lines(result, tz, tz_name) if differ else [same_line(result, tz, tz_name)]
+            lines += note_lines(result, hidden="roc_year")  # said once, for the whole column
             out += ["  " + text for text in lines]
         if s.skipped_values:
             out.append(f"  not compared: {count(s.skipped_values, 'distinct value')} in {count(s.skipped_rows, 'row')}")
@@ -325,7 +357,7 @@ def csv_lines(column: Column, spellings: list[Spelling], order: ColumnOrder | No
 
 def render_text(libraries, results: list[InputResult] | None, tz, tz_name,
                 column: Column | None = None, spellings: list[Spelling] | None = None,
-                order: ColumnOrder | None = None) -> str:
+                order: ColumnOrder | None = None, roc: RocYears | None = None) -> str:
     out = []
     head = f"date-twinread {__version__}"
     if tz_name:
@@ -340,7 +372,7 @@ def render_text(libraries, results: list[InputResult] | None, tz, tz_name,
         out.append(f"{len(ok)} parser(s) available; at least 2 are needed to compare.")
         return "\n".join(out) + "\n"
     if column is not None:
-        return "\n".join(out + csv_lines(column, spellings, order, tz, tz_name)) + "\n"
+        return "\n".join(out + csv_lines(column, spellings, order, roc, tz, tz_name)) + "\n"
     for result in results:
         if result.status == "same":
             out.append(f"SAME  {result.input}")
@@ -348,6 +380,7 @@ def render_text(libraries, results: list[InputResult] | None, tz, tz_name,
         else:
             out.append(f"DIFF  {result.input}  {len(result.groups)} different readings")
             out += group_lines(result, tz, tz_name)
+        out += note_lines(result)
         out.append("")
     differ = sum(r.status == "differ" for r in results)
     out.append(f"{differ} of {len(results)} inputs read differently.")
@@ -405,7 +438,22 @@ def order_json(order: ColumnOrder | None) -> dict | None:
     }
 
 
-def csv_json(column: Column, spellings: list[Spelling], order: ColumnOrder | None, compared: bool, tz) -> dict:
+def roc_json(roc: RocYears) -> dict:
+    return {
+        "status": roc.status,
+        "text": NOTE_TEXT["roc_year"],
+        **asdict(roc.found),
+        "examples": [asdict(e) for e in roc.examples],
+        "nonexistent": {**asdict(roc.nonexistent),
+                        "example": roc.nonexistent_example.input if roc.nonexistent_example else None},
+        "four_digit_year": {**asdict(roc.four_digit), "example": roc.four_digit_example},
+        "other": asdict(roc.other),
+        "python": roc.python,
+    }
+
+
+def csv_json(column: Column, spellings: list[Spelling], order: ColumnOrder | None, roc: RocYears | None,
+             compared: bool, tz) -> dict:
     """The csv block. Without a comparison, differ_rows is null: 0 would look like a result."""
     skipped = sum(s.skipped_values for s in spellings)
     return {
@@ -436,6 +484,8 @@ def csv_json(column: Column, spellings: list[Spelling], order: ColumnOrder | Non
             }
             for s in spellings
         ],
+        # only when there is something to say: other reports stay as they were
+        **({"roc_year": roc_json(roc)} if roc else {}),
     }
 
 
@@ -506,16 +556,17 @@ def run(argv=None) -> int:
     else:
         exit_code = EXIT_SAME
 
-    spellings = order = None
+    spellings = order = roc = None
     if column is not None:
         order = find_column_order(column)
+        roc = find_roc_years(column)
         spellings = group_by_spelling(column, {r.input: r for r in results or []})
 
     if args.json:
-        csv_block = None if column is None else csv_json(column, spellings, order, results is not None, tz)
+        csv_block = None if column is None else csv_json(column, spellings, order, roc, results is not None, tz)
         output = render_json(libraries, results, strings, tz, args.tz, exit_code, csv_block)
     else:
-        output = render_text(libraries, results, tz, args.tz, column, spellings, order)
+        output = render_text(libraries, results, tz, args.tz, column, spellings, order, roc)
     sys.stdout.write(output.encode("utf-8", "backslashreplace").decode("utf-8"))
 
     return exit_code

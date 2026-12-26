@@ -1,4 +1,4 @@
-"""Read one column of a CSV file, and sum up its values by spelling."""
+"""Read one column of a CSV file, and sum up its values by spelling, day/month order and ROC years."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import date, datetime
 
-from .compare import InputResult
+from .compare import InputResult, roc_conversion, roc_date
 
 VALUE_LIMIT = 2000  # distinct values compared in one run
 LINES_SHOWN = 5
@@ -334,3 +334,89 @@ def find_column_order(column: Column) -> ColumnOrder | None:
             formats.setdefault(key, DateFormat(*key)).rows += rows
         order.formats = sorted(formats.values(), key=lambda f: -f.rows)
     return order
+
+
+# --- ROC calendar years ------------------------------------------------------
+
+ROC_EXAMPLES = 3
+# a date with a four-digit year first (2026-12-25, 2026年12月25日, 20261225) or last (12/25/2026); 0099 is a
+# padded short year, not one of these
+_FOUR_DIGIT_YEAR = re.compile(
+    r"\s*(?:(?:西元\s*)?[1-9][0-9]{3}(?:[-/.][0-9]|\s*年)|[1-9][0-9]{3}(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])(?![0-9])"
+    r"|[0-9]{1,2}([-/.])[0-9]{1,2}\1[1-9][0-9]{3}(?![0-9]))")
+
+# Printed for the user to copy. ASCII only, so that it can be printed on any console.
+# It accepts exactly the values that roc_date() in compare.py reports: change both together.
+ROC_PYTHON = r'''# First confirm with the data source that this column really holds ROC years.
+import re
+from datetime import date
+# \u6c11\u570b before the year means "ROC"; \u5e74, \u6708 and \u65e5 mean year, month and day
+ROC_NUMERIC = re.compile(
+    r"\s*(?P<roc>(?:\u4e2d\u83ef)?\u6c11\u570b\s*)?(?P<y>0?\d{1,3})(?P<sep>[-/.])(?P<m>\d{1,2})(?P=sep)(?P<d>\d{1,2})\s*",
+    re.ASCII)
+ROC_WRITTEN = re.compile(
+    r"\s*(?P<roc>(?:\u4e2d\u83ef)?\u6c11\u570b)\s*(?P<y>0?\d{1,3})\s*\u5e74"
+    r"\s*(?P<m>\d{1,2})\s*\u6708\s*(?P<d>\d{1,2})\s*\u65e5\s*", re.ASCII)
+def roc_to_date(text):
+    match = ROC_NUMERIC.fullmatch(text) or ROC_WRITTEN.fullmatch(text)
+    if match:
+        roc, year, month, day = match.group("roc", "y", "m", "d")
+        # without \u6c11\u570b: only years 100 to 199, and month and day both zero-padded or neither
+        padded = {len(n) == 2 for n in (month, day) if int(n) < 10}
+        if int(year) > 0 and (roc or (100 <= int(year) <= 199 and len(padded) < 2)):
+            return date(int(year) + 1911, int(month), int(day))  # raises ValueError if the date does not exist
+    raise ValueError(f"not an ROC date: {text!r}")
+'''
+
+
+@dataclass
+class RocExample:
+    input: str
+    line: int
+    gregorian: str
+    exists: bool
+
+
+@dataclass
+class RocYears:
+    """The rows of a column that may be ROC calendar dates, and the rows that speak against it."""
+
+    column_rows: int  # not blank
+    found: Tally = field(default_factory=Tally)
+    examples: list[RocExample] = field(default_factory=list)
+    nonexistent: Tally = field(default_factory=Tally)
+    nonexistent_example: RocExample | None = None
+    four_digit: Tally = field(default_factory=Tally)
+    four_digit_example: str | None = None
+    other: Tally = field(default_factory=Tally)
+
+    @property
+    def status(self) -> str:
+        if self.found.rows == self.column_rows:
+            return "all"
+        return "most" if self.found.rows * 2 > self.column_rows else "some"
+
+    @property
+    def python(self) -> str | None:
+        """Code that converts the column; none if most of it is something else."""
+        return None if self.status == "some" else ROC_PYTHON
+
+
+def find_roc_years(column: Column) -> RocYears | None:
+    """Sum up the dates of the whole column that may have ROC years; None if there are none."""
+    roc = RocYears(column.rows - column.blank_rows)
+    for value, tally in column.values.items():
+        if converted := roc_date(value):
+            example = RocExample(value, tally.lines[0], *roc_conversion(converted))
+            roc.found.add(tally.rows, tally.lines)
+            if len(roc.examples) < ROC_EXAMPLES:
+                roc.examples.append(example)
+            if not example.exists:
+                roc.nonexistent.add(tally.rows, tally.lines)
+                roc.nonexistent_example = roc.nonexistent_example or example
+        elif _FOUR_DIGIT_YEAR.match(value):
+            roc.four_digit.add(tally.rows, tally.lines)
+            roc.four_digit_example = roc.four_digit_example or value
+        else:
+            roc.other.add(tally.rows, tally.lines)
+    return roc if roc.found.rows else None
