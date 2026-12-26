@@ -206,9 +206,10 @@ _LOWERCASE_Z = re.compile(
 _BASIC_FORMAT = re.compile(
     r"\d{4}(?:\d{4}|W\d{2}\d?)[Tt ](?:[01]\d|2[0-3])(?:[0-5]\d(?:[0-5]\d(?:[.,]\d+)?)?)?"
     r"(?:[Zz]|[+-](?:[01]\d|2[0-3])(?::?[0-5]\d)?)?", re.ASCII)
-# a year of the ROC calendar: 115/12/25, 115-1-5, 115.01.05; or, marked as one, 民國115年12月25日, 民國99/1/5
-_ROC_NUMERIC = re.compile(r"\s*((?:中華)?民國\s*)?(\d{1,3})([-/.])(\d{1,2})\3(\d{1,2})\s*", re.ASCII)
-_ROC_WRITTEN = re.compile(r"\s*(?:中華)?民國\s*(\d{1,3})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日\s*", re.ASCII)
+# a year of the ROC calendar: 115/12/25, 115-1-5, 115.01.05, or 0115/12/25 from systems that write four digits;
+# or, marked as one, 民國115年12月25日, 民國99/1/5
+_ROC_NUMERIC = re.compile(r"\s*((?:中華)?民國\s*)?(0?\d{1,3})([-/.])(\d{1,2})\3(\d{1,2})\s*", re.ASCII)
+_ROC_WRITTEN = re.compile(r"\s*(?:中華)?民國\s*(0?\d{1,3})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日\s*", re.ASCII)
 _WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 _MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
 # an RFC 2822 date with its weekday: Sun, 08 Mar 2026

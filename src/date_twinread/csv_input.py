@@ -339,10 +339,11 @@ def find_column_order(column: Column) -> ColumnOrder | None:
 # --- ROC calendar years ------------------------------------------------------
 
 ROC_EXAMPLES = 3
-# a date with a four-digit year first (2026-12-25, 2026年12月25日, 20261225) or last (12/25/2026)
+# a date with a four-digit year first (2026-12-25, 2026年12月25日, 20261225) or last (12/25/2026); 0099 is a
+# padded short year, not one of these
 _FOUR_DIGIT_YEAR = re.compile(
-    r"\s*(?:(?:西元\s*)?[0-9]{4}(?:[-/.][0-9]|\s*年)|[0-9]{4}(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])(?![0-9])"
-    r"|[0-9]{1,2}([-/.])[0-9]{1,2}\1[0-9]{4}(?![0-9]))")
+    r"\s*(?:(?:西元\s*)?[1-9][0-9]{3}(?:[-/.][0-9]|\s*年)|[1-9][0-9]{3}(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])(?![0-9])"
+    r"|[0-9]{1,2}([-/.])[0-9]{1,2}\1[1-9][0-9]{3}(?![0-9]))")
 
 # Printed for the user to copy. ASCII only, so that it can be printed on any console.
 # It accepts exactly the values that roc_date() in compare.py reports: change both together.
@@ -351,10 +352,10 @@ import re
 from datetime import date
 # \u6c11\u570b before the year means "ROC"; \u5e74, \u6708 and \u65e5 mean year, month and day
 ROC_NUMERIC = re.compile(
-    r"\s*(?P<roc>(?:\u4e2d\u83ef)?\u6c11\u570b\s*)?(?P<y>\d{1,3})(?P<sep>[-/.])(?P<m>\d{1,2})(?P=sep)(?P<d>\d{1,2})\s*",
+    r"\s*(?P<roc>(?:\u4e2d\u83ef)?\u6c11\u570b\s*)?(?P<y>0?\d{1,3})(?P<sep>[-/.])(?P<m>\d{1,2})(?P=sep)(?P<d>\d{1,2})\s*",
     re.ASCII)
 ROC_WRITTEN = re.compile(
-    r"\s*(?P<roc>(?:\u4e2d\u83ef)?\u6c11\u570b)\s*(?P<y>\d{1,3})\s*\u5e74"
+    r"\s*(?P<roc>(?:\u4e2d\u83ef)?\u6c11\u570b)\s*(?P<y>0?\d{1,3})\s*\u5e74"
     r"\s*(?P<m>\d{1,2})\s*\u6708\s*(?P<d>\d{1,2})\s*\u65e5\s*", re.ASCII)
 def roc_to_date(text):
     match = ROC_NUMERIC.fullmatch(text) or ROC_WRITTEN.fullmatch(text)

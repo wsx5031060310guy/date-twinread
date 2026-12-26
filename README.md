@@ -293,10 +293,10 @@ import re
 from datetime import date
 # \u6c11\u570b before the year means "ROC"; \u5e74, \u6708 and \u65e5 mean year, month and day
 ROC_NUMERIC = re.compile(
-    r"\s*(?P<roc>(?:\u4e2d\u83ef)?\u6c11\u570b\s*)?(?P<y>\d{1,3})(?P<sep>[-/.])(?P<m>\d{1,2})(?P=sep)(?P<d>\d{1,2})\s*",
+    r"\s*(?P<roc>(?:\u4e2d\u83ef)?\u6c11\u570b\s*)?(?P<y>0?\d{1,3})(?P<sep>[-/.])(?P<m>\d{1,2})(?P=sep)(?P<d>\d{1,2})\s*",
     re.ASCII)
 ROC_WRITTEN = re.compile(
-    r"\s*(?P<roc>(?:\u4e2d\u83ef)?\u6c11\u570b)\s*(?P<y>\d{1,3})\s*\u5e74"
+    r"\s*(?P<roc>(?:\u4e2d\u83ef)?\u6c11\u570b)\s*(?P<y>0?\d{1,3})\s*\u5e74"
     r"\s*(?P<m>\d{1,2})\s*\u6708\s*(?P<d>\d{1,2})\s*\u65e5\s*", re.ASCII)
 def roc_to_date(text):
     match = ROC_NUMERIC.fullmatch(text) or ROC_WRITTEN.fullmatch(text)
@@ -329,7 +329,7 @@ SAME  9999-99-99  0 of 1 row read differently
 
 The section appears once for the whole column, if at least one value looks like an ROC date, and replaces the note on each spelling. It is a guess, so ask the data source before converting anything.
 
-- **What counts**: a year from 100 to 199, then month and day, with the same separator (`/`, `-` or `.`) and with both month and day zero-padded or neither (`115/01/05`, `115/1/5`). With `民國` ("ROC") in front, as in `民國115年12月25日`, any year up to 999 counts.
+- **What counts**: a year from 100 to 199, then month and day, with the same separator (`/`, `-` or `.`) and with both month and day zero-padded or neither (`115/01/05`, `115/1/5`). The year can also have a leading zero (`0115/12/25`), as some systems write it. With `民國` ("ROC") in front, as in `民國115年12月25日`, any year up to 999 counts.
 - **What does not**: a two-digit year (`99/12/25` is 2010-12-25 in the ROC calendar, but looks like any other short date), and a date followed by a time (`115/12/25 10:30`). In a column these are counted as *written another way*.
 - **False alarms**: anything else with three such numbers, such as the version number `120.1.5`, a part number, or a real date in the years 100 to 199.
 - **Rows with four-digit years** in the same column are listed apart: adding 1911 to them would be wrong.
