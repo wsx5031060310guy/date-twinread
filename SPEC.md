@@ -10,19 +10,20 @@ Users: teams passing date strings back and forth between Python and JS (API JSON
 
 **In scope:**
 - Command `date-twinread STRING [STRING ...]`, options:
-  - `--file PATH`: one string per line; `-` means stdin. Strip only trailing `\r\n`, not other whitespace; skip empty lines. Can be used together with positional arguments (positional arguments come first).
+  - `--file PATH`: one string per line; `-` means stdin. UTF-8; strip only a BOM and the line endings (`\n`, `\r\n`, `\r`), not other whitespace; skip empty lines. Can be used together with positional arguments (positional arguments come first).
   - `--tz NAME`: IANA time zone name. Affects display only: results with a time zone are also converted to and shown in this time zone. No conversion by default.
-  - `--libs LIST`: comma-separated; run only the specified parsers.
+  - `--libs LIST`: comma-separated; run only the specified parsers. All seven by default.
   - `--csv PATH --column NAME`, `--no-header`, `--delimiter CHAR`: check one column of a CSV file (see [CSV column](#csv-column)).
-  - `--json`
+  - `--json`: print a JSON report instead of text.
   - `--install-js`: install the Node libraries into the cache directory (see below).
+  - `--version`; `-h`, `--help`.
 - Seven parsers with fixed names and order (referred to below as the "canonical order"): `fromisoformat`, `dateutil`, `pandas`, `Date`, `dayjs`, `luxon`, `date-fns`.
 - The output must include the version of each parser used in that run, because version changes can alter how strings are parsed.
 
 **Out of scope (v1):**
 - Temporal (not yet in Node 24), moment, Java, Go, and database date parsing.
 - Format-string parsing (`strptime`, `dayjs(s, format)`); only compare each parser's default behavior.
-- Reproducibility for incomplete strings such as time-only or yearless strings: dateutil fills missing fields with "today", so results change every day. Document this clearly in the README.
+- Reproducibility for incomplete strings: dateutil fills missing fields with "today", so results change every day. A time without a date in HH:MM form (`10:30`) is rejected with exit code 3; other incomplete strings, such as yearless ones, are not caught. Document this clearly in the README.
 - MCP server, automatic string rewriting.
 
 ## Package
@@ -30,7 +31,7 @@ Users: teams passing date strings back and forth between Python and JS (API JSON
 - PyPI name `date-twinread`; import name `date_twinread`; command `date-twinread` (`pyproject.toml` is already written; do not change dependencies or versions).
 - `src/` layout, Python `>=3.11`. Runtime dependencies are only `python-dateutil` and `pandas`; everything else uses the standard library (`zoneinfo` for time zones).
 - Managed with uv: `uv run pytest` must work out of the box. `uv.lock` is already generated; update it only if dependencies change. Expected values were measured against the versions pinned in `[tool.uv] constraint-dependencies`.
-- The version number is defined only in `pyproject.toml` (`0.1.0`). Read `__version__` via `importlib.metadata.version("date-twinread")`.
+- The version number is defined only in `pyproject.toml`. Read `__version__` via `importlib.metadata.version("date-twinread")`.
 - Files:
   - `src/date_twinread/libs.py`: adapters for the seven parsers, availability and version detection, `--install-js`.
   - `src/date_twinread/js_runner.js`: Node-side script (shipped as package data, already configured in `pyproject.toml`).
@@ -65,7 +66,7 @@ First determine whether each parser is available:
 | Name | How it parses | Reading | Version |
 |---|---|---|---|
 | `fromisoformat` | `datetime.datetime.fromisoformat(s)` | `fixed` if `tzinfo` is set, otherwise `none` | `Python 3.13.13` (`platform.python_version()`) |
-| `dateutil` | `dateutil.parser.parse(s)`, all default arguments | Same as above | `importlib.metadata.version("python-dateutil")` |
+| `dateutil` | `dateutil.parser.parse(s, tzinfos=...)`, all other arguments default; `tzinfos` keeps a numeric offset and leaves a bare abbreviation without a time zone | Same as above | `importlib.metadata.version("python-dateutil")` |
 | `pandas` | `pandas.to_datetime(s)`, with all warnings suppressed. `NaT` counts as rejected, message `NaT`. Truncate nanoseconds to microseconds (`to_pydatetime(warn=False)`): tested `.1234567Z` yields `.123456`, consistent with the other Python parsers | Same as above | `importlib.metadata.version("pandas")` |
 | `Date` | Node: `new Date(s)`; `getTime()` returning `NaN` counts as rejected, message `Invalid Date` | See below | `Node 24.23.0` (`process.versions.node`) |
 | `dayjs` | Node: `dayjs(s)`, with no plugins loaded; `isValid()` returning false counts as rejected, message `Invalid Date` | See below | Library's `package.json` |
@@ -173,10 +174,10 @@ JSON output: `inputs` and `summary` cover the distinct values that were compared
 
 | Code | Meaning |
 |---|---|
-| 0 | At least 2 parsers available, and every string is `same` (all rejecting also counts as agreement) |
+| 0 | At least 2 parsers available, and every string is `same` (all rejecting also counts as agreement); or `--install-js` without strings succeeded; or `--help` or `--version` |
 | 1 | At least 2 parsers available, and at least one string is `differ` |
 | 2 | Fewer than 2 parsers available, so comparison is not possible; or, with `--csv`, no value is `differ` but some were skipped |
-| 3 | Argument error: no strings given (and no `--install-js`), `--file` unreadable, time zone does not exist, unrecognized name in `--libs`, a `--csv` usage or reading error (see [CSV column](#csv-column)), or `--install-js` failed. argparse errors must also return 3, not 2 |
+| 3 | Argument error: no strings given (and no `--install-js`), a time without a date, `--file` unreadable, time zone does not exist, unrecognized name in `--libs` or an empty list, a `--csv` usage or reading error (see [CSV column](#csv-column)), or `--install-js` failed. argparse errors must also return 3, not 2 |
 
 ## Output
 
@@ -231,12 +232,13 @@ With `--tz America/New_York`, the first line becomes `date-twinread 0.1.0  UTC t
       "errors": {}
     }]
   }],
-  "summary": {"inputs": 1, "differ": 1}
+  "summary": {"inputs": 1, "differ": 1, "exit_code": 1}
 }
 ```
 
 - `libraries` follows canonical order, with `status` set to `ok` or `skipped`.
-- `value`: for `fixed`, UTC ISO 8601 (with `+00:00`); for `local` and `none`, ISO 8601 without a time zone. `in_tz`: populated only for `fixed` when `--tz` is set (ISO 8601 converted to `--tz`, with offset), otherwise `null`.
+- `value`: for `fixed`, UTC ISO 8601 (with `+00:00`); for `local` and `none`, ISO 8601 without a time zone. `in_tz`: populated only for `fixed` when `--tz` is set (ISO 8601 converted to `--tz`, with offset), otherwise `null`. For an accepted moment outside Python's `datetime` range, `value` is `null` and `display_error` says why.
+- With fewer than 2 parsers, `inputs` is empty, while `summary.inputs` still counts the strings.
 - For rejected groups, `reading` is `null` and `errors` is `{name: message}`; for other groups, `errors` is `{}`. For group A, `kind` and `kind_text` are `null`.
 
 ## Tests
@@ -248,6 +250,7 @@ With `--tz America/New_York`, the first line becomes `date-twinread 0.1.0  UTC t
 - `tests/test_column_order.py`: the column order: every class and status, formats checked with `strptime`, file lines, text and JSON agreement, and unchanged exit codes.
 - `tests/test_ordinal_rfc_zone.py`: ordinal dates, RFC 2822 weekdays and nonexistent dates, and `CST`/`IST`, on synthetic and real readings.
 - `tests/test_roc_year.py`: the `roc_year` note, the ROC years of a column, and the printed Python code, which is executed.
+- `tests/test_docs.py`: the options, defaults, examples and exit codes in `README.md`, and the options and exit codes here, against the real command.
 - CI and publish workflows are already in place (see above); all tests must pass in that environment with no skips.
 
 ## Agent skill
