@@ -22,7 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - New note `expanded_year` for years with more than four digits (`+010000-01-01T00:00:00Z`, `10000-01-01`), which the Python parsers reject.
 - New note `lowercase_tz` for a lowercase `t` or `z`: `fromisoformat` and `date-fns` reject `2026-03-08T10:00:00z`, and `pandas` drops the `z` and returns a time with no time zone.
 - New note `ordinal_date` for ISO 8601 ordinal dates: `luxon` and `date-fns` read `2026-060` as March 1, `dayjs` as May 31, and the others reject it.
-- New note `ambiguous_zone` for `CST` and `IST` after a time, with the offsets each can stand for: `Date` and `dayjs` read `CST` as UTC-6, `dateutil` drops it. It replaces `no_offset` for these strings, whose text did not fit.
+- New note `ambiguous_zone` for `CST` and `IST` after a time, with the offsets each can stand for: `Date` and `dayjs` read `CST` as UTC-6, `dateutil` drops it, or takes the machine's time zone if that is called `CST`. It replaces `no_offset` for these strings, whose text did not fit.
 
 ### Fixed
 
