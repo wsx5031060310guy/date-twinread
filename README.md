@@ -71,6 +71,7 @@ DIFF  2026-067  3 different readings
      Sun 2026-03-08 00:00, machine local time
   C  dayjs  -- accepts it where A rejects
      Sun 2026-06-07 00:00, machine local time
+  note: ISO 8601 ordinal date, a year and the day of that year (2026-060 is March 1): some parsers reject it, others read the digits as a month and a day
 
 1 of 1 inputs read differently.
 ```
@@ -359,7 +360,7 @@ Each parser's result for each string is one of:
 
 An accepted fixed moment whose UTC year falls outside Python `datetime`'s 1–9999 range remains accepted. Text output says it cannot be displayed; JSON keeps `reading.zone` as `fixed`, sets `reading.value` to `null`, and adds `reading.display_error`. Such moments still compare by their exact UTC time.
 
-Parsers with the same reading are grouped. The biggest group is `A`; every other group says how it differs from `A`: `rejects it`, `accepts it where A rejects`, `same time, but only to the millisecond`, `same clock time, different time zone`, or `reads a different date or time`. When the parsers disagree, notes point out what in the string is risky (date only, no UTC offset, a date that does not exist, a weekday that does not match the date, `24:00`, second 60, more than 3 fractional digits, a fraction rounded up into the next second, slash dates, two-digit years, years before 100, year 0, years with more than four digits, a lowercase `t` or `z`, Unix timestamps passed as strings, ISO 8601 basic format such as `20260401T120000Z`). The note about a possible ROC calendar year (`115/12/25`) is also shown when the parsers agree or all reject the string.
+Parsers with the same reading are grouped. The biggest group is `A`; every other group says how it differs from `A`: `rejects it`, `accepts it where A rejects`, `same time, but only to the millisecond`, `same clock time, different time zone`, or `reads a different date or time`. When the parsers disagree, notes point out what in the string is risky (date only, no UTC offset, the ambiguous abbreviations `CST` and `IST`, an ordinal date, a date that does not exist, a weekday that does not match the date, `24:00`, second 60, more than 3 fractional digits, a fraction rounded up into the next second, slash dates, two-digit years, years before 100, year 0, years with more than four digits, a lowercase `t` or `z`, Unix timestamps passed as strings, ISO 8601 basic format such as `20260401T120000Z`). The note about a possible ROC calendar year (`115/12/25`) is also shown when the parsers agree or all reject the string.
 
 The header lists the version of every parser that ran, because a new release can change how a string is read.
 

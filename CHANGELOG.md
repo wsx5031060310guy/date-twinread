@@ -21,11 +21,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - New note `year_zero` when the Python parsers reject year 0 and others read it: `0000-01-01T00:00:00Z` is 1 BC in JavaScript.
 - New note `expanded_year` for years with more than four digits (`+010000-01-01T00:00:00Z`, `10000-01-01`), which the Python parsers reject.
 - New note `lowercase_tz` for a lowercase `t` or `z`: `fromisoformat` and `date-fns` reject `2026-03-08T10:00:00z`, and `pandas` drops the `z` and returns a time with no time zone.
+- New note `ordinal_date` for ISO 8601 ordinal dates: `luxon` and `date-fns` read `2026-060` as March 1, `dayjs` as May 31, and the others reject it.
+- New note `ambiguous_zone` for `CST` and `IST` after a time, with the offsets each can stand for: `Date` and `dayjs` read `CST` as UTC-6, `dateutil` drops it, or takes the machine's time zone if that is called `CST`. It replaces `no_offset` for these strings, whose text did not fit.
 - New note `roc_year` for dates that may have a year of the ROC (Minguo) calendar used in Taiwan, the Gregorian year minus 1911: `115/12/25` (or `0115/12/25`) may be 2026-12-25, but `dateutil`, `pandas`, `Date` and `dayjs` read the year 115. It gives the converted date, or says that there is none (`114/2/29`), and also covers `民國115年12月25日`, which every parser rejects. Exit codes do not change.
 - `--csv` reports possible ROC years once for the whole column, with row counts, line numbers, a warning about rows with four-digit years, and Python code to convert the column. `--json` adds `csv.roc_year` when there are any.
 
 ### Fixed
 
+- Show the "this date does not exist" note for ordinal dates (`2026-366`, which `dayjs` reads as 2028-12-06) and RFC 2822 dates (`Mon, 31 Apr 2026 12:00:00 GMT`, which `Date` and `dayjs` roll over to May 1).
+- Show the `weekday_mismatch` note with full names or without the comma too (`Monday, 01 April 2026`), and do not take the hour in `Mon, 01 Apr 10:00` for a year.
+- Show the "no UTC offset", 24:00, second 60, fractional digit, `early_year` and `expanded_year` notes for ordinal dates too (`2026060T10`).
 - Show the date-only, "no UTC offset", "this date does not exist", 24:00, second 60 and fractional digit notes for ISO 8601 week dates too (`2026-W01-1`, `2026W011T100000`, and `2025-W53-1`, which `date-fns` rolls over into 2026).
 - Show the "more than 3 fractional digits" note for times without colons (`20260308T100000.123456Z`).
 - Show the "24:00 is the end of the day" note in every layout parsers read as the next midnight (`2026-03-08T24`, `20260308T240000Z`, `2026-03-08t24:00:00Z`, `24:00 2026-03-08`), not only after `T24:` or ` 24:`.
