@@ -33,7 +33,7 @@ def assert_report(code, out, value):
 @FUZZ
 @given(UNICODE)
 def test_arbitrary_unicode_json_is_utf8_and_complete(capsys, value):
-    code = run(["--libs", "fromisoformat,dateutil", "--json", value])
+    code = run(["--libs", "fromisoformat,dateutil", "--json", "--", value])
     out, err = capsys.readouterr()
     assert err == ""
     out.encode("utf-8")
@@ -43,7 +43,7 @@ def test_arbitrary_unicode_json_is_utf8_and_complete(capsys, value):
 @FUZZ
 @given(UNICODE)
 def test_arbitrary_unicode_text_is_utf8_and_has_exit_code(capsys, value):
-    code = run(["--libs", "fromisoformat,dateutil", value])
+    code = run(["--libs", "fromisoformat,dateutil", "--", value])
     out, err = capsys.readouterr()
     assert err == ""
     out.encode("utf-8")
@@ -56,7 +56,7 @@ def test_arbitrary_unicode_text_is_utf8_and_has_exit_code(capsys, value):
 @given(st.text(alphabet="A0\x00\n\r\t\U0001f600", min_size=1024, max_size=1200))
 def test_long_control_input_stays_bounded(capsys, value):
     value *= 10
-    code = run(["--libs", "fromisoformat,dateutil", "--json", value])
+    code = run(["--libs", "fromisoformat,dateutil", "--json", "--", value])
     out, err = capsys.readouterr()
     assert err == ""
     assert_report(code, out, value)
