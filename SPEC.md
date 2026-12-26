@@ -35,7 +35,7 @@ Users: teams passing date strings back and forth between Python and JS (API JSON
   - `src/date_twinread/libs.py`: adapters for the seven parsers, availability and version detection, `--install-js`.
   - `src/date_twinread/js_runner.js`: Node-side script (shipped as package data, already configured in `pyproject.toml`).
   - `src/date_twinread/compare.py`: readings, grouping, difference kinds, notes, report data structures.
-  - `src/date_twinread/csv_input.py`: reading a `--csv` column, summing up its values by spelling, and finding the day/month order of the whole column.
+  - `src/date_twinread/csv_input.py`: reading a `--csv` column, summing up its values by spelling, and finding the day/month order and possible ROC years of the whole column.
   - `src/date_twinread/cli.py`: argparse, text and JSON output, exit codes.
   - `src/date_twinread/__init__.py`
 - Pre-existing files (do not modify):
@@ -112,7 +112,7 @@ Each string is compared independently, considering only available parsers (skipp
 | `zone_assumption` | both have different `zone` and same millisecond | same clock time, different time zone |
 | `different_time` | none of the above hold | reads a different date or time |
 
-4. **Notes**: attached only when status is `differ`, based on the literal input string (only `two_digit_year`, `year_zero`, `expanded_year`, `early_year`, `rounded_up`, `lowercase_tz` and `basic_format` also look at the readings), in the order below. An ISO 8601 date can also start with an expanded year, a sign and six digits (`+010000-01-01`):
+4. **Notes**: attached only when status is `differ` (except `roc_year`, which is attached whatever the status), based on the literal input string (only `two_digit_year`, `year_zero`, `expanded_year`, `early_year`, `rounded_up`, `lowercase_tz` and `basic_format` also look at the readings), in the order below. An ISO 8601 date can also start with an expanded year, a sign and six digits (`+010000-01-01`):
 
 | Code | Condition | Description text |
 |---|---|---|
@@ -135,6 +135,7 @@ Each string is compared independently, considering only available parsers (skipp
 | `rounded_up` | the `sub_millisecond` condition holds, and one reading is exactly 1 millisecond after another when both are cut to milliseconds (`2026-04-01T23:59:59.9999999Z`, which `date-fns` reads as the next midnight) | a parser rounds the fraction up instead of dropping the extra digits: the reading can move to the next second, or even the next day |
 | `lowercase_tz` | starts with an ISO 8601 date, a lowercase `t` and an hour, or ends with a clock time and a lowercase `z`; some but not all parsers reject the string, or it ends with `z` and the accepted readings differ in `zone`; and neither `leap_second` nor `nonexistent_date` applies (`2026-03-08t10:00:00z`) | lowercase t or z: some parsers only accept upper case and reject the string, and pandas drops a lowercase z instead of reading it as UTC |
 | `basic_format` | entire string is a date and time in ISO 8601 basic format (`20260401T120000Z`, `2026W143T1200+0800`, also with a lowercase `t` or `z`), at least one parser accepts it and at least one rejects it, and no note other than `no_offset`, `year_zero` and `lowercase_tz` applies | ISO 8601 basic format, written without - and : separators: some parsers only read the extended format (2026-03-08T10:00:00Z) and reject this one |
+| `roc_year` | entire string, outer whitespace aside, may be a date in the ROC (Minguo) calendar, whose year is the Gregorian year minus 1911: a year from 100 to 199 (also written with a leading zero, `0115`), a month from 1 to 12 and a day from 1 to 31, separated by the same `/`, `-` or `.`, month and day both zero-padded or neither (`115/12/25`, `115.01.05`); or the same after `民國` or `中華民國`, or `民國115年12月25日`, with any year from 1 to 999 and any padding. The status and the exit code do not change | this may be a date in the ROC (Minguo) calendar used in Taiwan, whose year is the Gregorian year minus 1911 — followed by `; if so, it is 2026-12-25 in the Gregorian calendar`, or, if there is no such day (`114/2/29`), `; if so, the date does not exist: there is no 2025-02-29 in the Gregorian calendar` |
 
 ## CSV column
 
@@ -152,14 +153,19 @@ Each string is compared independently, considering only available parsers (skipp
   - Each counted row is in one class, by whether day/month and month/day are real dates: `day_first` (only day/month), `month_first` (only month/day), `either` (both, and they differ), `same_date` (both, day equals month), `invalid` (neither).
   - *Status*: `mixed` with both `day_first` and `month_first` rows; `day_first` or `month_first` with only one of them; otherwise `undecided` with `either` rows, or `no_effect` without.
   - *Formats*, only for `day_first` and `month_first`: the `strptime` formats of all counted rows that are not `invalid`, most rows first. If the text after the date is not a time `strptime` can read, the format covers only the date (`whole_value` is false). A single `format` is given only if one format reads all of these rows completely.
+- **ROC years**: the values with the `roc_year` condition, summed up over the whole column, across spellings; skipped values count too. It never changes the file, the groups or the exit code.
+  - *Status*, by the share of rows that are not blank: `all`, `most` (more than half) or `some`. With `some`, the text says that the column as a whole does not look like one.
+  - The other rows that are not blank are *four-digit year* (a numeric date that starts with a four-digit year other than `0nnn`, `YYYYMMDD` and `2026年` included, or ends the date with one, `12/25/2026`) or *other*. Four-digit years get a warning.
+  - *Python code*, for `all` and `most`: a function `roc_to_date` that uses only the standard library and only ASCII characters. It raises `ValueError` for a date that does not exist and for every value without the `roc_year` condition, so it never converts a row that the report does not count.
 - **Errors** (exit code 3): options combined wrongly, unreadable file, invalid CSV, bad delimiter, unknown or repeated column name (the message lists the names, or the positions), bad column number, no data rows, only blank values, or a time without a date.
 
-Text output: after the header, `column '<name>': <rows>, <distinct values>, <blank>`; for each spelling `DIFF|SAME  <spelling>  <n> of <m> rows read differently`, then its outcomes with their row counts, lines, an example and its readings; then skipped values and hints. If the column has counted dates, a `day/month order:` section comes between the column line and the first spelling: the status with the format or formats, one line for each class with rows (row count, first example and its line), and the number of other rows. It is left out when the only counted row is a single `either` row among other rows, which says nothing about the column. Values that contain unprintable characters or outer whitespace are printed quoted and escaped. Spellings of which no value was compared are summed up in one entry.
+Text output: after the header, `column '<name>': <rows>, <distinct values>, <blank>`; for each spelling `DIFF|SAME  <spelling>  <n> of <m> rows read differently`, then its outcomes with their row counts, lines, an example and its readings; then skipped values and hints. If the column has counted dates, a `day/month order:` section comes between the column line and the first spelling: the status with the format or formats, one line for each class with rows (row count, first example and its line), and the number of other rows. It is left out when the only counted row is a single `either` row among other rows, which says nothing about the column. If a value may have an ROC year, a `possible ROC years:` section follows: the status with the row count and lines, the first 3 distinct values with their converted dates, the rows whose converted date does not exist, the rows with four-digit years, the other rows, and the Python code. The `roc_year` note is then not repeated under the outcomes. Values that contain unprintable characters or outer whitespace are printed quoted and escaped. Spellings of which no value was compared are summed up in one entry.
 
 JSON output: `inputs` and `summary` cover the distinct values that were compared. A `csv` object is added at the end:
 
 - `column` (`null` with `--no-header`), `column_number`, `rows`, `distinct_values`, `blank_rows`, `short_rows`, `skipped_values`, `skipped_rows`, `differ_rows`.
 - `column_order`: `null` if no row is counted; otherwise `status`, `counted_rows`, `other_rows`, one object for each class (`rows`, `example`, `line`; the last two `null` without rows), `format` (or `null`) and `formats` (`format`, `whole_value`, `rows`; empty unless the status is `day_first` or `month_first`). The classes add up to `counted_rows`. It is present even when fewer than 2 parsers are available.
+- `roc_year`, after `groups`, only if a value may have an ROC year (otherwise the key is absent): `status`, `text`, `rows`, `lines`, `examples` (`input`, `line`, `gregorian`, `exists`), `nonexistent` and `four_digit_year` (`rows`, `lines`, `example`), `other` (`rows`, `lines`) and `python` (`null` for `some`). The notes in `outcomes` and `inputs` still include `roc_year`.
 - `groups`, one per spelling: `pattern`, `example`, `rows`, `distinct_values`, `lines`, `differ_rows`, `skipped_values`, `skipped_rows`, `hints` (`code`, `text`) and `outcomes` (`rows`, `lines`, and `example`, which has the form of an `inputs` entry).
 - With fewer than 2 parsers nothing is compared: every value counts as skipped and `differ_rows` is `null`.
 
@@ -204,6 +210,7 @@ With `--tz America/New_York`, the first line becomes `date-twinread 0.1.0  UTC t
 - Time format: `%a %Y-%m-%d %H:%M`; append `:%S` if seconds or microseconds are non-zero; if microseconds are non-zero, also append `.` and 6-digit microseconds with trailing zeros stripped (`.123`, `.123456`).
 - Reading format: `fixed` is `<time> UTC`, with ` = <time in --tz><offset +HH:MM> <--tz name>` appended when `--tz` is set; `local` is `<time>, machine local time`; `none` is `<time>, no time zone`.
 - Rejected groups do not print a reading; instead, print one line per parser: `     <name>: <error>`.
+- Notes follow the groups, one `  note: <text>` line each; a `same` string can only have `roc_year`.
 - For `same` where all parsers reject: print `     rejected by every parser` on the line after `SAME  <string>`. For other `same` cases: print the reading on the next line.
 - The `skipped:` line uses the format `name (reason)`, comma-separated; print `none` if there are none.
 - Print the input string verbatim after `DIFF`/`SAME`.
@@ -240,6 +247,7 @@ With `--tz America/New_York`, the first line becomes `date-twinread 0.1.0  UTC t
 - `tests/test_csv_input.py`: `--csv` reading, grouping, limits and errors; and, against `tests/baseline_outputs.json` (recorded before `--csv` was added), byte-for-byte output of the other modes.
 - `tests/test_column_order.py`: the column order: every class and status, formats checked with `strptime`, file lines, text and JSON agreement, and unchanged exit codes.
 - `tests/test_ordinal_rfc_zone.py`: ordinal dates, RFC 2822 weekdays and nonexistent dates, and `CST`/`IST`, on synthetic and real readings.
+- `tests/test_roc_year.py`: the `roc_year` note, the ROC years of a column, and the printed Python code, which is executed.
 - CI and publish workflows are already in place (see above); all tests must pass in that environment with no skips.
 
 ## Agent skill

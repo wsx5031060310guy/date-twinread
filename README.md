@@ -76,6 +76,35 @@ DIFF  2026-067  3 different readings
 1 of 1 inputs read differently.
 ```
 
+A date that may have a year of the ROC (Minguo) calendar. Taiwan counts years from the founding of the Republic of China in 1912, so the ROC year is the Gregorian year minus 1911, and 2026 is year 115. Parsers read `115/12/25` as a day in the second century, or reject it. The note needs a version newer than 0.2.2:
+
+```
+$ date-twinread 115/12/25 114/2/29 民國115年12月25日 --libs dateutil,Date
+date-twinread 0.2.2
+read by: dateutil 4.0.0, Date (Node 26.14.0)
+skipped: none
+
+DIFF  115/12/25  2 different readings
+  A  dateutil
+     Wed 0115-12-25 00:00, no time zone
+  B  Date  -- same clock time, different time zone
+     Wed 0115-12-25 00:00, machine local time
+  note: this may be a date in the ROC (Minguo) calendar used in Taiwan, whose year is the Gregorian year minus 1911; if so, it is 2026-12-25 in the Gregorian calendar
+
+DIFF  114/2/29  2 different readings
+  A  dateutil
+     dateutil: day is out of range for month: 114/2/29
+  B  Date  -- accepts it where A rejects
+     Thu 0114-03-01 00:00, machine local time
+  note: this may be a date in the ROC (Minguo) calendar used in Taiwan, whose year is the Gregorian year minus 1911; if so, the date does not exist: there is no 2025-02-29 in the Gregorian calendar
+
+SAME  民國115年12月25日
+     rejected by every parser
+  note: this may be a date in the ROC (Minguo) calendar used in Taiwan, whose year is the Gregorian year minus 1911; if so, it is 2026-12-25 in the Gregorian calendar
+
+2 of 3 inputs read differently.
+```
+
 ## Install
 
 Python 3.11 or newer is required. The Python parsers come with the package, including `pandas` and its `numpy` dependency. The JavaScript parsers need Node.js (`node` on `PATH`), `npm` and network access for the one-time install. To reproduce the examples above from a fresh install, install the JavaScript libraries before comparing:
@@ -229,6 +258,86 @@ The section counts every row that starts with two one- or two-digit numbers and 
 
 It is only a report: it does not change the file, the comparison or the exit code. Three two-digit numbers are taken to end with the year, so a column of `YY-MM-DD` dates is misjudged. A single date that could be either, in a column otherwise written another way, is left out of the text and appears only in the JSON.
 
+#### ROC (Minguo) calendar years
+
+This needs a version newer than 0.2.2. Data from Taiwan often has ROC years: the Gregorian year minus 1911, so `115/12/25` is 2026-12-25. For this `contracts.csv`:
+
+```
+id,signed_on
+1,115/12/25
+2,115/1/5
+3,114/2/29
+4,2026-12-25
+```
+
+a real run gives (exit code 0, because the two parsers agree):
+
+```
+$ date-twinread --csv contracts.csv --column signed_on --libs dateutil,pandas
+date-twinread 0.2.2
+read by: dateutil 4.0.0, pandas 3.1.2
+skipped: none
+
+column 'signed_on': 4 rows, 4 distinct values, 0 blank
+
+possible ROC years: most values look like one (3 of 4 rows, lines 2, 3, 4)
+  this may be a date in the ROC (Minguo) calendar used in Taiwan, whose year is the Gregorian year minus 1911
+  115/12/25 (line 2) would be 2026-12-25
+  115/1/5 (line 3) would be 2026-01-05
+  114/2/29 (line 4) would be 2025-02-29, which does not exist
+  not a real date after conversion: 1 row (line 4), for example 114/2/29: there is no 2025-02-29
+  WARNING, the column also has four-digit years: 1 row (line 5), for example 2026-12-25; do not add 1911 to these
+  Python code to convert them; it raises ValueError for anything else:
+
+# First confirm with the data source that this column really holds ROC years.
+import re
+from datetime import date
+# \u6c11\u570b before the year means "ROC"; \u5e74, \u6708 and \u65e5 mean year, month and day
+ROC_NUMERIC = re.compile(
+    r"\s*(?P<roc>(?:\u4e2d\u83ef)?\u6c11\u570b\s*)?(?P<y>0?\d{1,3})(?P<sep>[-/.])(?P<m>\d{1,2})(?P=sep)(?P<d>\d{1,2})\s*",
+    re.ASCII)
+ROC_WRITTEN = re.compile(
+    r"\s*(?P<roc>(?:\u4e2d\u83ef)?\u6c11\u570b)\s*(?P<y>0?\d{1,3})\s*\u5e74"
+    r"\s*(?P<m>\d{1,2})\s*\u6708\s*(?P<d>\d{1,2})\s*\u65e5\s*", re.ASCII)
+def roc_to_date(text):
+    match = ROC_NUMERIC.fullmatch(text) or ROC_WRITTEN.fullmatch(text)
+    if match:
+        roc, year, month, day = match.group("roc", "y", "m", "d")
+        # without \u6c11\u570b: only years 100 to 199, and month and day both zero-padded or neither
+        padded = {len(n) == 2 for n in (month, day) if int(n) < 10}
+        if int(year) > 0 and (roc or (100 <= int(year) <= 199 and len(padded) < 2)):
+            return date(int(year) + 1911, int(month), int(day))  # raises ValueError if the date does not exist
+    raise ValueError(f"not an ROC date: {text!r}")
+
+SAME  999/99/99  0 of 1 row read differently
+  SAME  1 row (line 2), for example 115/12/25
+       Wed 0115-12-25 00:00, no time zone
+
+SAME  999/9/9  0 of 1 row read differently
+  SAME  1 row (line 3), for example 115/1/5
+       Sat 0115-01-05 00:00, no time zone
+
+SAME  999/9/99  0 of 1 row read differently
+  SAME  1 row (line 4), for example 114/2/29
+       rejected by every parser
+
+SAME  9999-99-99  0 of 1 row read differently
+  SAME  1 row (line 5), for example 2026-12-25
+       Fri 2026-12-25 00:00, no time zone
+
+0 of 4 rows read differently.
+```
+
+The section appears once for the whole column, if at least one value looks like an ROC date, and replaces the note on each spelling. It is a guess, so ask the data source before converting anything.
+
+- **What counts**: a year from 100 to 199, then month and day, with the same separator (`/`, `-` or `.`) and with both month and day zero-padded or neither (`115/01/05`, `115/1/5`). The year can also have a leading zero (`0115/12/25`), as some systems write it. With `民國` ("ROC") in front, as in `民國115年12月25日`, any year up to 999 counts.
+- **What does not**: a two-digit year (`99/12/25` is 2010-12-25 in the ROC calendar, but looks like any other short date), and a date followed by a time (`115/12/25 10:30`). In a column these are counted as *written another way*.
+- **False alarms**: anything else with three such numbers, such as the version number `120.1.5`, a part number, or a real date in the years 100 to 199.
+- **Rows with four-digit years** in the same column are listed apart: adding 1911 to them would be wrong.
+- **The Python code** uses only the standard library. It is printed if more than half of the values look like ROC dates. It raises `ValueError` for a date that does not exist, such as `114/2/29`, instead of rolling it over, and for every value that is not counted above, such as `2026-12-25`, `115/01/5` or `115年12月25日` without `民國`.
+
+The exit code does not change.
+
 #### Other input and JSON
 
 Without a header line, give the column's number; `tab` is the separator of a TSV file. `-` reads from a pipe:
@@ -238,7 +347,7 @@ date-twinread --csv orders.tsv --no-header --column 2 --delimiter tab --libs dat
 cat orders.csv | date-twinread --csv - --column created_at --libs dateutil,Date
 ```
 
-With `--json`, `inputs` holds the distinct values that were compared, `summary` counts those values, and an extra `csv` block counts rows: `rows`, `distinct_values`, `blank_rows`, `short_rows`, `skipped_values`, `skipped_rows`, `differ_rows`, `column_order` and `groups` (one per spelling). `column_order` is `null` if no row was counted; otherwise it has `status` (`mixed`, `day_first`, `month_first`, `undecided` or `no_effect`), the rows, first example and line of each class, and `format` (`null` if there is no single one).
+With `--json`, `inputs` holds the distinct values that were compared, `summary` counts those values, and an extra `csv` block counts rows: `rows`, `distinct_values`, `blank_rows`, `short_rows`, `skipped_values`, `skipped_rows`, `differ_rows`, `column_order` and `groups` (one per spelling). `column_order` is `null` if no row was counted; otherwise it has `status` (`mixed`, `day_first`, `month_first`, `undecided` or `no_effect`), the rows, first example and line of each class, and `format` (`null` if there is no single one). `roc_year` is present only if some value looks like an ROC date: `status` (`all`, `most`, or `some` for half of the rows or fewer), `rows`, `lines`, `examples` with the converted dates, the rows that are `nonexistent`, have a `four_digit_year` or are `other`, and the `python` code (`null` for `some`).
 
 ### Readings
 
@@ -251,7 +360,7 @@ Each parser's result for each string is one of:
 
 An accepted fixed moment whose UTC year falls outside Python `datetime`'s 1–9999 range remains accepted. Text output says it cannot be displayed; JSON keeps `reading.zone` as `fixed`, sets `reading.value` to `null`, and adds `reading.display_error`. Such moments still compare by their exact UTC time.
 
-Parsers with the same reading are grouped. The biggest group is `A`; every other group says how it differs from `A`: `rejects it`, `accepts it where A rejects`, `same time, but only to the millisecond`, `same clock time, different time zone`, or `reads a different date or time`. When the parsers disagree, notes point out what in the string is risky (date only, no UTC offset, the ambiguous abbreviations `CST` and `IST`, an ordinal date, a date that does not exist, a weekday that does not match the date, `24:00`, second 60, more than 3 fractional digits, a fraction rounded up into the next second, slash dates, two-digit years, years before 100, year 0, years with more than four digits, a lowercase `t` or `z`, Unix timestamps passed as strings, ISO 8601 basic format such as `20260401T120000Z`).
+Parsers with the same reading are grouped. The biggest group is `A`; every other group says how it differs from `A`: `rejects it`, `accepts it where A rejects`, `same time, but only to the millisecond`, `same clock time, different time zone`, or `reads a different date or time`. When the parsers disagree, notes point out what in the string is risky (date only, no UTC offset, the ambiguous abbreviations `CST` and `IST`, an ordinal date, a date that does not exist, a weekday that does not match the date, `24:00`, second 60, more than 3 fractional digits, a fraction rounded up into the next second, slash dates, two-digit years, years before 100, year 0, years with more than four digits, a lowercase `t` or `z`, Unix timestamps passed as strings, ISO 8601 basic format such as `20260401T120000Z`). The note about a possible ROC calendar year (`115/12/25`) is also shown when the parsers agree or all reject the string.
 
 The header lists the version of every parser that ran, because a new release can change how a string is read.
 

@@ -497,7 +497,7 @@ def test_week_53_exists_exactly_when_the_calendar_has_it():
         ("00010101", Reading("local", datetime(1901, 1, 1)), ["early_year"]),
         ("0001/01/01", Reading("local", datetime(2001, 1, 1)), ["early_year"]),
         ("0001-01-01", Reading("local", datetime(1, 1, 1)), ["date_only"]),
-        ("0100-01-01", Reading("local", datetime(1900, 1, 1)), ["date_only"]),
+        ("0100-01-01", Reading("local", datetime(1900, 1, 1)), ["date_only", "roc_year"]),
         ("9999-12-31", Reading("local", datetime(9999, 12, 31)), ["date_only"]),
     ],
 )

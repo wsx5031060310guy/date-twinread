@@ -23,6 +23,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - New note `lowercase_tz` for a lowercase `t` or `z`: `fromisoformat` and `date-fns` reject `2026-03-08T10:00:00z`, and `pandas` drops the `z` and returns a time with no time zone.
 - New note `ordinal_date` for ISO 8601 ordinal dates: `luxon` and `date-fns` read `2026-060` as March 1, `dayjs` as May 31, and the others reject it.
 - New note `ambiguous_zone` for `CST` and `IST` after a time, with the offsets each can stand for: `Date` and `dayjs` read `CST` as UTC-6, `dateutil` drops it, or takes the machine's time zone if that is called `CST`. It replaces `no_offset` for these strings, whose text did not fit.
+- New note `roc_year` for dates that may have a year of the ROC (Minguo) calendar used in Taiwan, the Gregorian year minus 1911: `115/12/25` (or `0115/12/25`) may be 2026-12-25, but `dateutil`, `pandas`, `Date` and `dayjs` read the year 115. It gives the converted date, or says that there is none (`114/2/29`), and also covers `民國115年12月25日`, which every parser rejects. Exit codes do not change.
+- `--csv` reports possible ROC years once for the whole column, with row counts, line numbers, a warning about rows with four-digit years, and Python code to convert the column. `--json` adds `csv.roc_year` when there are any.
 
 ### Fixed
 
