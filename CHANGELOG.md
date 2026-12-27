@@ -38,6 +38,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Show the date-only, "no UTC offset" and "this date does not exist" notes for dates with an expanded year too (`+010000-02-30`, which `Date` and `dayjs` roll over to March 1).
 - Show the `early_year` note when second 60 or 24:00 also moves the date into the next year (`0099-12-31T23:59:60`, which `dayjs` reads as 2000-01-01).
 - Show the second 60 note for a date and time of 14 digits (`20161231235960`, which `dayjs` reads as the next midnight).
+- Correct the README on default options, exit codes 0 and 3, moments outside Python's `datetime` range and the keys of the JSON report. A new test compares the documentation with the real command.
 
 ## [0.2.2] - 2026-12-23
 

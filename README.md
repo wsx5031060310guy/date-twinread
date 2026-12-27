@@ -127,17 +127,17 @@ date-twinread [STRING ...] [--file PATH] [--tz NAME] [--libs LIST] [--json] [--i
 date-twinread --csv PATH --column NAME [--no-header] [--delimiter CHAR] [--tz NAME] [--libs LIST] [--json] [--install-js]
 ```
 
-Supply one or more strings, a nonempty `--file`, or `--csv` with `--column`. `--install-js` can run by itself. A time without a date in HH:MM form, such as `10:30`, is a usage error (exit code 3). This check does not cover other time-like forms such as `10.30`.
+Supply one or more strings, a nonempty `--file`, or `--csv` with `--column`. `--install-js` can run by itself. A time without a date in HH:MM form, such as `10:30`, is a usage error (exit code 3). This check does not cover other time-like forms such as `10.30`. Put `--` before a string that starts with `-`, because it can be taken for an option (which strings are depends on the Python version): `date-twinread -- -000001-01-01`. Plain negative numbers such as `-86400` work without it.
 
 | Option | Meaning |
 |---|---|
-| `--file PATH` | One string per line; `-` reads stdin. Only the line ending (`\n`, `\r\n` or `\r`) is removed, other whitespace is kept. Empty lines are skipped. Can be combined with positional strings (those come first). |
+| `--file PATH` | One string per line, in UTF-8; `-` reads stdin. Only a byte order mark at the start of the file and the line endings (`\n`, `\r\n` or `\r`) are removed, other whitespace is kept. Empty lines are skipped. Can be combined with positional strings (those come first). |
 | `--csv PATH` | Check one column of a CSV file; `-` reads stdin. Cannot be combined with strings or `--file`. See [Check a CSV column](#check-a-csv-column). |
 | `--column NAME` | The column's name in the header line, matched exactly. With `--no-header`, its number, counted from 1. |
 | `--no-header` | The first line of the CSV file is data. |
 | `--delimiter CHAR` | The CSV field separator: one character, or the word `tab`. The default is a comma. |
-| `--tz NAME` | An IANA time zone name. Display only: readings that are a fixed moment are also shown in this zone. |
-| `--libs LIST` | Case-sensitive, comma-separated list of parsers to run: `fromisoformat,dateutil,pandas,Date,dayjs,luxon,date-fns`. `Date` has a capital D; spaces after commas are accepted. |
+| `--tz NAME` | An IANA time zone name. Display only: readings that are a fixed moment are also shown in this zone. By default, only UTC is shown. |
+| `--libs LIST` | Case-sensitive, comma-separated list of parsers to run: `fromisoformat,dateutil,pandas,Date,dayjs,luxon,date-fns`. `Date` has a capital D; spaces after commas are accepted. The default is all seven. |
 | `--json` | Print a JSON report instead of text. `summary.exit_code` records the command's exit code. |
 | `--install-js` | Install the Node libraries into the cache folder (see below). |
 | `--version` | Print the package version and exit. |
@@ -347,7 +347,7 @@ date-twinread --csv orders.tsv --no-header --column 2 --delimiter tab --libs dat
 cat orders.csv | date-twinread --csv - --column created_at --libs dateutil,Date
 ```
 
-With `--json`, `inputs` holds the distinct values that were compared, `summary` counts those values, and an extra `csv` block counts rows: `rows`, `distinct_values`, `blank_rows`, `short_rows`, `skipped_values`, `skipped_rows`, `differ_rows`, `column_order` and `groups` (one per spelling). `column_order` is `null` if no row was counted; otherwise it has `status` (`mixed`, `day_first`, `month_first`, `undecided` or `no_effect`), the rows, first example and line of each class, and `format` (`null` if there is no single one). `roc_year` is present only if some value looks like an ROC date: `status` (`all`, `most`, or `some` for half of the rows or fewer), `rows`, `lines`, `examples` with the converted dates, the rows that are `nonexistent`, have a `four_digit_year` or are `other`, and the `python` code (`null` for `some`).
+With `--json`, `inputs` holds the distinct values that were compared, `summary` counts those values, and an extra `csv` block counts rows: `column` (`null` with `--no-header`), `column_number`, `rows`, `distinct_values`, `blank_rows`, `short_rows`, `skipped_values`, `skipped_rows`, `differ_rows`, `column_order` and `groups` (one per spelling). `column_order` is `null` if no row was counted; otherwise it has `status` (`mixed`, `day_first`, `month_first`, `undecided` or `no_effect`), the rows, first example and line of each class, and `format` (`null` if there is no single one). `roc_year` is present only if some value looks like an ROC date: `status` (`all`, `most`, or `some` for half of the rows or fewer), `rows`, `lines`, `examples` with the converted dates, the rows that are `nonexistent`, have a `four_digit_year` or are `other`, and the `python` code (`null` for `some`).
 
 ### Readings
 
@@ -358,7 +358,7 @@ Each parser's result for each string is one of:
 - **no time zone** — a Python naive `datetime`, or a `dateutil` abbreviation resolved only through the machine's time zone. Shown as the clock time. A local abbreviation such as `EST` or `CST` is not treated as a fixed offset, because its meaning varies by machine and daylight saving rules.
 - **rejected** — an exception or an invalid value; the first line of the message is shown.
 
-An accepted fixed moment whose UTC year falls outside Python `datetime`'s 1–9999 range remains accepted. Text output says it cannot be displayed; JSON keeps `reading.zone` as `fixed`, sets `reading.value` to `null`, and adds `reading.display_error`. Such moments still compare by their exact UTC time.
+An accepted moment whose UTC year falls outside Python `datetime`'s 1–9999 range remains accepted. Text output gives it as a number instead of a date, such as `accepted; UTC time is outside Python datetime range (epoch microseconds: 253402300800000000)`; for machine local time it says `time` instead of `UTC time`. JSON keeps `reading.zone` (`fixed` or `local`), sets `reading.value` to `null`, and adds `reading.display_error`. Such moments still compare by their exact time.
 
 Parsers with the same reading are grouped. The biggest group is `A`; every other group says how it differs from `A`: `rejects it`, `accepts it where A rejects`, `same time, but only to the millisecond`, `same clock time, different time zone`, or `reads a different date or time`. When the parsers disagree, notes point out what in the string is risky (date only, no UTC offset, the ambiguous abbreviations `CST` and `IST`, an ordinal date, a date that does not exist, a weekday that does not match the date, `24:00`, second 60, more than 3 fractional digits, a fraction rounded up into the next second, slash dates, two-digit years, years before 100, year 0, years with more than four digits, a lowercase `t` or `z`, Unix timestamps passed as strings, ISO 8601 basic format such as `20260401T120000Z`). The note about a possible ROC calendar year (`115/12/25`) is also shown when the parsers agree or all reject the string.
 
@@ -368,14 +368,14 @@ The header lists the version of every parser that ran, because a new release can
 
 | Code | Meaning |
 |---|---|
-| 0 | At least 2 parsers ran and every string was read the same way (rejected by all counts as the same) |
+| 0 | At least 2 parsers ran and every string was read the same way (rejected by all counts as the same). Also when `--install-js` without strings succeeded, and for `--help` and `--version` |
 | 1 | At least 2 parsers ran and at least one string was read differently |
 | 2 | No conclusion: fewer than 2 parsers available, or `--csv` found no difference but skipped some values |
-| 3 | Usage error: no strings, time without a date, unreadable `--file`, unknown time zone, unknown name in `--libs`, a `--csv` column that cannot be read, or `--install-js` failed |
+| 3 | Usage error: no strings, time without a date, unreadable `--file`, unknown time zone, unknown name in `--libs`, empty `--libs`, unknown option, options that do not go together (such as `--csv` with strings, or `--column` without `--csv`), a `--csv` column that cannot be read, or `--install-js` failed |
 
 Exit code 0 only means the parsers that actually ran agreed. Check the `skipped:` line before relying on it in CI: without Node.js, the four JavaScript parsers are skipped, so `2026-03-08` can report `SAME` with only the three Python parsers.
 
-In JSON reports, `summary.exit_code` contains that same exit code (0, 1 or 2), alongside `summary.inputs` and `summary.differ`. Usage and installation errors (code 3) write to stderr and do not produce a JSON report.
+In JSON reports, `summary.exit_code` contains that same exit code (0, 1 or 2), alongside `summary.inputs` and `summary.differ`. With fewer than 2 parsers, `inputs` is empty, while `summary.inputs` still counts the strings. Usage and installation errors (code 3) write to stderr and do not produce a JSON report.
 
 ## `--install-js`
 
