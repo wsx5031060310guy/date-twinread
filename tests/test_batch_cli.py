@@ -118,11 +118,15 @@ def test_batch_exit_codes(tmp_path, lines, libs, code, differ):
                 assert (b"parser(s) available" in result.stdout) == (code == 2)
 
 
-def test_readme_batch_examples(tmp_path):
+@pytest.mark.parametrize("path_name", [
+    "dates with 'quote' \\ backslash.txt",
+    'dates with "quote" \\ backslash.txt',
+])
+def test_readme_batch_examples(tmp_path, path_name):
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     section = readme.split("### Check a list of dates\n", 1)[1].split("\n### ", 1)[0]
     assert all(value in section for value in (ISO, SLASH, RFC, INVALID))
-    path = tmp_path / "dates with 'quote' \\ backslash.txt"
+    path = tmp_path / path_name
     path.write_text("\n".join((ISO, SLASH, RFC, INVALID)) + "\n", encoding="utf-8")
     commands = re.findall(r"^date-twinread (.+)$", section, re.MULTILINE)
     assert len(commands) == 2
