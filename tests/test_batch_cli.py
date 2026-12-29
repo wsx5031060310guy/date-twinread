@@ -122,11 +122,14 @@ def test_readme_batch_examples(tmp_path):
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     section = readme.split("### Check a list of dates\n", 1)[1].split("\n### ", 1)[0]
     assert all(value in section for value in (ISO, SLASH, RFC, INVALID))
-    path = tmp_path / "dates.txt"
+    path = tmp_path / "dates with 'quote' \\ backslash.txt"
     path.write_text("\n".join((ISO, SLASH, RFC, INVALID)) + "\n", encoding="utf-8")
     commands = re.findall(r"^date-twinread (.+)$", section, re.MULTILINE)
     assert len(commands) == 2
-    text_args, json_args = (shlex.split(command.replace("dates.txt", str(path))) for command in commands)
+    text_args, json_args = (
+        [str(path) if arg == "dates.txt" else arg for arg in shlex.split(command)]
+        for command in commands
+    )
     assert "--json" not in text_args and "--json" in json_args
     text = cli(tmp_path, *text_args)
     report = cli(tmp_path, *json_args)
