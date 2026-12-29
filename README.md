@@ -143,6 +143,26 @@ Supply one or more strings, a nonempty `--file`, or `--csv` with `--column`. `--
 | `--version` | Print the package version and exit. |
 | `-h`, `--help` | Show the command help and exit. |
 
+### Check a list of dates
+
+Put one date string on each line of a UTF-8 file. For example, `dates.txt` can contain:
+
+```
+2026-03-08T10:00:00Z
+03/08/2026
+Sun, 08 Mar 2026 10:00:00 GMT
+not a date
+```
+
+Run the same batch as a text report or JSON. With these two parsers, the ISO date and invalid text agree, while the slash date and RFC 2822 date differ, so both commands exit 1. The JSON `inputs` array keeps file order and `summary` records `inputs: 4`, `differ: 2` and `exit_code: 1`.
+
+```
+date-twinread --file dates.txt --libs fromisoformat,dateutil
+date-twinread --file dates.txt --libs fromisoformat,dateutil --json
+```
+
+To read the same lines from a pipe, use `cat dates.txt | date-twinread --file - --libs fromisoformat,dateutil --json`. Positional strings may be added before `--file`; they appear before the file's lines in either report.
+
 ### Check a CSV column
 
 `--csv` needs a version newer than 0.2.2. (`--file` treats every line as one date string, so it does not read a CSV file's columns.) For this `orders.csv`:
