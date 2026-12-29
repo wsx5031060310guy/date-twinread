@@ -33,6 +33,14 @@ def groups(item):
     return {name: group["reading"] for group in item["groups"] for name in group["libraries"]}
 
 
+def require_all_libraries(out):
+    skipped = next(line for line in out.splitlines() if line.startswith("skipped: "))
+    if skipped != "skipped: none":
+        if os.environ.get("CI"):
+            pytest.fail(f"CI is set, so this is a failure, not a skip: {skipped}")
+        pytest.skip(skipped)
+
+
 @pytest.mark.parametrize("mode", ["file", "stdin"])
 def test_mixed_batch_file_and_stdin(tmp_path, mode):
     """Every parser is represented, and both renderers preserve the same ordered inputs."""
@@ -47,6 +55,8 @@ def test_mixed_batch_file_and_stdin(tmp_path, mode):
     for fmt in ("text", "json"):
         argv = [*args, *(["--json"] if fmt == "json" else [])]
         first = cli(tmp_path, *argv, stdin=stdin)
+        if fmt == "text":
+            require_all_libraries(first.stdout.decode("utf-8"))
         second = cli(tmp_path, *argv, stdin=stdin)
         assert (first.returncode, first.stdout, first.stderr) == (second.returncode, second.stdout, second.stderr)
         assert first.returncode == 1 and first.stderr == b""
@@ -105,6 +115,8 @@ def test_batch_exit_codes(tmp_path, lines, libs, code, differ):
     path.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
     for fmt in ("text", "json"):
         result = cli(tmp_path, "--file", str(path), "--libs", libs, *(["--json"] if fmt == "json" else []))
+        if libs == ",".join(LIBRARIES) and fmt == "text":
+            require_all_libraries(result.stdout.decode("utf-8"))
         assert result.returncode == code
         if code == 3:
             assert result.stdout == b"" and b"error:" in result.stderr
